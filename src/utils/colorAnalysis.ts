@@ -100,7 +100,7 @@ export async function analyzeImageFileClient(dataUrl: string): Promise<SampledIm
   });
 }
 
-export function fileToCompressedDataUrl(file: File, maxDim = 960): Promise<string> {
+export function fileToCompressedDataUrl(file: File, maxDim = 1280): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Não foi possível ler o ficheiro de imagem.'));
@@ -120,11 +120,103 @@ export function fileToCompressedDataUrl(file: File, maxDim = 960): Promise<strin
           return;
         }
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.82));
+        const outputMime = file.type === 'image/png' && file.size < 1.5 * 1024 * 1024 ? 'image/png' : 'image/jpeg';
+        resolve(canvas.toDataURL(outputMime, 0.84));
       };
       img.onerror = () => resolve(result);
       img.src = result;
     };
     reader.readAsDataURL(file);
+  });
+}
+
+export function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Não foi possível ler o ficheiro.'));
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsDataURL(file);
+  });
+}
+
+export function dataUrlToFile(dataUrl: string, fallbackName: string): File | null {
+  try {
+    const match = dataUrl.match(/^data:([^;,]+);base64,(.+)$/);
+    if (!match) return null;
+    const mime = match[1];
+    const binary = atob(match[2]);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new File([bytes], fallbackName, { type: mime });
+  } catch {
+    return null;
+  }
+}
+
+export function videoFileToThumbnailDataUrl(file: File): Promise<string> {
+  return new Promise((resolve) => {
+    if (typeof document === 'undefined' || typeof URL === 'undefined') {
+      resolve('');
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    video.preload = 'metadata';
+    video.muted = true;
+    video.playsInline = true;
+
+    const cleanup = () => {
+      URL.revokeObjectURL(url);
+      video.removeAttribute('src');
+      video.load();
+    };
+
+    const timer = window.setTimeout(() => {
+      cleanup();
+      resolve('');
+    }, 3500);
+
+    video.onloadeddata = () => {
+      try {
+        video.currentTime = Math.min(0.2, Math.max(0, (video.duration || 1) * 0.1));
+      } catch {
+        window.clearTimeout(timer);
+        cleanup();
+        resolve('');
+      }
+    };
+
+    video.onseeked = () => {
+      window.clearTimeout(timer);
+      try {
+        const w = Math.min(480, video.videoWidth || 320);
+        const h = Math.max(1, Math.round((w / Math.max(1, video.videoWidth || 320)) * (video.videoHeight || 180)));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(video, 0, 0, w, h);
+          const thumb = canvas.toDataURL('image/jpeg', 0.78);
+          cleanup();
+          resolve(thumb);
+          return;
+        }
+      } catch {
+        // ignore video frame capture errors
+      }
+      cleanup();
+      resolve('');
+    };
+
+    video.onerror = () => {
+      window.clearTimeout(timer);
+      cleanup();
+      resolve('');
+    };
+
+    video.src = url;
   });
 }

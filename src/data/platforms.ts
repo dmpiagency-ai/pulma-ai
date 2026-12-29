@@ -1,169 +1,132 @@
 import type { ExternalPlatformCapability } from '../types/pulma';
 
+export type ActiveDestinationId = 'nano-banana' | 'gpt-image' | 'google-flow-veo';
+
+export const ACTIVE_DESTINATION_IDS: ActiveDestinationId[] = [
+  'nano-banana',
+  'gpt-image',
+  'google-flow-veo',
+];
+
+/**
+ * Centralized catalogue of the ONLY 3 active, verified external destinations.
+ * Keep this list easy to update as platform availability in Mozambique evolves.
+ */
 export const DEFAULT_PLATFORMS: ExternalPlatformCapability[] = [
   {
+    id: 'nano-banana',
+    name: 'Gemini — Nano Banana',
+    category: 'image',
+    vendor: 'Google',
+    officialUrl: 'https://gemini.google.com',
+    availabilityNotePtMz:
+      'Acesso via Google Gemini. A disponibilidade e os limites de geração de imagem podem variar conforme o plano e a elegibilidade da conta em Moçambique.',
+    supportedRatios: ['1:1', '4:5', '9:16', '3:4', '16:9', '4:3', '3:2', '2:3', '21:9'],
+    supportsNegativePrompt: true,
+    supportsKeyframeReference: true,
+    supportsCameraSyntax: true,
+    continuityMechanism:
+      'Preservação de sujeito/produto guiada por referências visuais e papéis explícitos por anexo.',
+    promptSyntaxStyle:
+      'Briefing visual estruturado: sujeito, preservação, composição, câmara, luz e materiais.',
+    notes:
+      'Ideal para fotos de produtos, campanhas e edições a partir das tuas imagens.',
+  },
+  {
+    id: 'gpt-image',
+    name: 'ChatGPT Images',
+    category: 'image',
+    vendor: 'OpenAI',
+    officialUrl: 'https://chatgpt.com',
+    availabilityNotePtMz:
+      'Acesso via ChatGPT. A geração de imagens e respectivos limites dependem do plano activo da tua conta.',
+    supportedRatios: ['1:1', '4:5', '9:16', '3:4', '16:9', '4:3', '3:2', '2:3', '21:9'],
+    supportsNegativePrompt: false,
+    supportsKeyframeReference: true,
+    supportsCameraSyntax: true,
+    continuityMechanism:
+      'Descrição espacial clara em linguagem natural com reserva de zonas limpas para texto e logótipo.',
+    promptSyntaxStyle:
+      'Prosa descritiva natural com planos de profundidade, iluminação e hierarquia visual claros.',
+    notes:
+      'Ideal para cartazes, ideias criativas, anúncios e ilustrações.',
+  },
+  {
     id: 'google-flow-veo',
-    name: 'Google Flow / Veo',
+    name: 'Google Flow — Veo',
     category: 'video',
     vendor: 'Google',
+    officialUrl: 'https://labs.google/fx/tools/flow',
+    availabilityNotePtMz:
+      'Acesso sujeito à disponibilidade regional e elegibilidade da conta Google Labs / AI em Moçambique.',
     supportedRatios: ['16:9', '9:16'],
     maxDurationSec: 8,
     supportsNegativePrompt: true,
     supportsKeyframeReference: true,
     supportsCameraSyntax: true,
-    continuityMechanism: 'Frames de referência (Ingredients / First Frame) + descrição consistente de sujeito e luz entre clips.',
-    promptSyntaxStyle: 'Linguagem natural cinematográfica com câmara, acção física, iluminação e pistas de som ambiente.',
-    notes: 'Ideal para storytelling comercial, stop-motion controlado e direcção de som integrada por plano.',
-  },
-  {
-    id: 'kling-ai',
-    name: 'Kling',
-    category: 'video',
-    vendor: 'Kuaishou',
-    supportedRatios: ['16:9', '9:16', '1:1'],
-    maxDurationSec: 10,
-    supportsNegativePrompt: true,
-    supportsKeyframeReference: true,
-    supportsCameraSyntax: true,
-    continuityMechanism: 'Imagem inicial/final (Start & End Frame) + trajectória clara de movimento.',
-    promptSyntaxStyle: 'Estrutura directa: sujeito -> acção principal -> trajectória de câmara -> iluminação e textura.',
-    notes: 'Excelente estabilidade física em macro de produto e movimentos suaves de câmara em 5s ou 10s.',
-  },
-  {
-    id: 'seedance',
-    name: 'Seedance',
-    category: 'video',
-    vendor: 'ByteDance / Seed',
-    supportedRatios: ['16:9', '9:16', '1:1', '4:5'],
-    maxDurationSec: 10,
-    supportsNegativePrompt: false,
-    supportsKeyframeReference: true,
-    supportsCameraSyntax: true,
-    continuityMechanism: 'Ancoragem por keyframe inicial e preservação explícita do sujeito.',
-    promptSyntaxStyle: 'Prosa natural configurável (aguarda template definitivo do proprietário).',
-    notes: 'Adaptador independente preparado no registo PULMA sem sintaxe não verificada.',
-  },
-  {
-    id: 'runway-gen3',
-    name: 'Runway Gen-3 Alpha',
-    category: 'video',
-    vendor: 'Runway',
-    supportedRatios: ['16:9', '9:16'],
-    maxDurationSec: 10,
-    supportsNegativePrompt: false,
-    supportsKeyframeReference: true,
-    supportsCameraSyntax: true,
-    continuityMechanism: 'Ancoragem por keyframe inicial e controlo explícito de movimento de câmara.',
-    promptSyntaxStyle: 'Abrir com o movimento de câmara, seguido de cena, textura óptica e evolução temporal.',
-    notes: 'Não depende de campo negativo longo; priorizar descrições afirmativas precisas.',
-  },
-  {
-    id: 'nano-banana',
-    name: 'Nano Banana',
-    category: 'image',
-    vendor: 'Google / Studio',
-    supportedRatios: ['9:16', '4:5', '1:1', '16:9'],
-    supportsNegativePrompt: true,
-    supportsKeyframeReference: true,
-    supportsCameraSyntax: true,
-    continuityMechanism: 'Atribuição explícita de papéis por imagem de referência e preservação de identidade/produto.',
-    promptSyntaxStyle: 'Arquitectura técnica por blocos: preservação, alterações exigidas, luz, câmara e materiais.',
-    notes: 'Recomendado para edição guiada por referências, fotografia de produto e keyframes para vídeo.',
-  },
-  {
-    id: 'gpt-image',
-    name: 'GPT Image',
-    category: 'image',
-    vendor: 'OpenAI',
-    supportedRatios: ['1:1', '4:5', '9:16', '16:9'],
-    supportsNegativePrompt: false,
-    supportsKeyframeReference: true,
-    supportsCameraSyntax: true,
-    continuityMechanism: 'Preservação descritiva do produto e zonas reservadas para tipografia segura.',
-    promptSyntaxStyle: 'Prosa espacial clara configurável (aguarda template definitivo do proprietário).',
-    notes: 'Adaptador independente preparado para campanhas comerciais em modo híbrido de texto.',
-  },
-  {
-    id: 'meta-ai',
-    name: 'Meta AI',
-    category: 'image',
-    vendor: 'Meta',
-    supportedRatios: ['1:1', '4:5', '9:16', '16:9'],
-    supportsNegativePrompt: false,
-    supportsKeyframeReference: false,
-    supportsCameraSyntax: true,
-    continuityMechanism: 'Descrição afirmativa directa de sujeito, luz e espaço negativo.',
-    promptSyntaxStyle: 'Linguagem natural afirmativa configurável sem parâmetros proprietários inventados.',
-    notes: 'Adaptador independente preparado no registo PULMA.',
-  },
-  {
-    id: 'midjourney-v7',
-    name: 'Midjourney v7',
-    category: 'image',
-    vendor: 'Midjourney',
-    supportedRatios: ['9:16', '4:5', '1:1', '16:9'],
-    supportsNegativePrompt: true,
-    supportsKeyframeReference: true,
-    supportsCameraSyntax: true,
-    continuityMechanism: 'Referência de estilo e personagem por URL + consistência de descritores ópticos.',
-    promptSyntaxStyle: 'Frases fotográficas densas e concisas com parâmetros finais (--ar, --no, --stylize).',
-    notes: 'Evitar instruções longas de edição conversacional; privilegiar linguagem óptica e material.',
-  },
-  {
-    id: 'flux-pro',
-    name: 'Flux 1.1 Pro',
-    category: 'image',
-    vendor: 'Black Forest Labs',
-    supportedRatios: ['9:16', '4:5', '1:1', '16:9'],
-    supportsNegativePrompt: false,
-    supportsKeyframeReference: false,
-    supportsCameraSyntax: true,
-    continuityMechanism: 'Descrição espacial e material exacta e repetível em cada geração.',
-    promptSyntaxStyle: 'Prosa natural detalhada com posicionamento espacial, tipografia literal e superfícies reais.',
-    notes: 'Forte fidelidade em composição editorial e texturas de impressão física.',
+    continuityMechanism:
+      'First Frame / referências visuais consistentes com bloqueio de sujeito e iluminação entre planos.',
+    promptSyntaxStyle:
+      'Linguagem cinematográfica natural com câmara, acção física, iluminação e pistas sonoras.',
+    notes:
+      'Ideal para vídeos comerciais, animações e cenas com som.',
   },
 ];
 
-const STORAGE_KEY = 'pulma_platform_registry_v1';
-
-type SimpleStorage = {
-  getItem: (key: string) => string | null;
-  setItem: (key: string, value: string) => void;
+const LEGACY_DESTINATION_MAP: Record<string, ActiveDestinationId> = {
+  'nano-banana': 'nano-banana',
+  'gpt-image': 'gpt-image',
+  'google-flow-veo': 'google-flow-veo',
+  'kling-ai': 'google-flow-veo',
+  seedance: 'google-flow-veo',
+  'runway-gen3': 'google-flow-veo',
+  runway: 'google-flow-veo',
+  'midjourney-v7': 'nano-banana',
+  'flux-pro': 'nano-banana',
+  'meta-ai': 'nano-banana',
 };
 
-function getSafeStorage(): SimpleStorage | undefined {
-  return (globalThis as { localStorage?: SimpleStorage }).localStorage;
+export function normalizeDestinationId(id?: string | null): ActiveDestinationId {
+  if (!id) return 'nano-banana';
+  return LEGACY_DESTINATION_MAP[id.trim().toLowerCase()] ?? 'nano-banana';
 }
 
 export function loadPlatformRegistry(): ExternalPlatformCapability[] {
-  const storage = getSafeStorage();
-  if (!storage) return DEFAULT_PLATFORMS;
-  try {
-    const raw = storage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_PLATFORMS;
-    const parsed = JSON.parse(raw) as ExternalPlatformCapability[];
-    if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_PLATFORMS;
-    const existingIds = new Set(parsed.map((p) => p.id));
-    const missingDefaults = DEFAULT_PLATFORMS.filter((d) => !existingIds.has(d.id));
-    return missingDefaults.length > 0 ? [...parsed, ...missingDefaults] : parsed;
-  } catch {
-    return DEFAULT_PLATFORMS;
-  }
+  return DEFAULT_PLATFORMS;
 }
 
-export function savePlatformRegistry(platforms: ExternalPlatformCapability[]): void {
-  const storage = getSafeStorage();
-  if (!storage) return;
-  try {
-    storage.setItem(STORAGE_KEY, JSON.stringify(platforms));
-  } catch {
-    // Ignore storage quota errors
-  }
+export function savePlatformRegistry(_platforms: ExternalPlatformCapability[]): void {
+  // Official catalogue is centrally managed to keep only verified destinations active.
 }
 
 export function getPlatformById(
   platforms: ExternalPlatformCapability[],
   id: string,
 ): ExternalPlatformCapability {
-  return platforms.find((p) => p.id === id) ?? platforms[0] ?? DEFAULT_PLATFORMS[0];
+  const normalized = normalizeDestinationId(id);
+  return (
+    platforms.find((p) => p.id === normalized) ??
+    DEFAULT_PLATFORMS.find((p) => p.id === normalized) ??
+    DEFAULT_PLATFORMS[0]
+  );
+}
+
+export function formatFriendlyDestinationLabel(rawNameOrId?: string | null): string {
+  if (!rawNameOrId) return 'Gemini — Nano Banana';
+  const lower = rawNameOrId.trim().toLowerCase();
+  if (lower.includes('template')) return 'Explorar';
+  if (lower.includes('veo') || lower.includes('flow') || lower.includes('kling') || lower.includes('runway') || lower.includes('seedance')) {
+    return 'Google Flow — Veo';
+  }
+  if (lower.includes('gpt') || lower.includes('chatgpt')) {
+    return 'ChatGPT Images';
+  }
+  if (lower.includes('nano') || lower.includes('gemini') || lower.includes('midjourney') || lower.includes('flux') || lower.includes('meta')) {
+    return 'Gemini — Nano Banana';
+  }
+  const byId = LEGACY_DESTINATION_MAP[lower];
+  if (byId) {
+    return DEFAULT_PLATFORMS.find((p) => p.id === byId)?.name || 'Gemini — Nano Banana';
+  }
+  return rawNameOrId;
 }

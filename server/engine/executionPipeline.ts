@@ -19,7 +19,9 @@ import {
   analyzeAndUpgradeExistingPrompt,
   buildPulmaCreativeDirection,
   buildTextSafeLayoutBlueprint,
+  compileCommercialPostReadyPromptWithLiveSkill,
   selectCommercialAdArchetype,
+  taskRequiresLayoutBlueprint,
 } from './knowledge/commercialAdKnowledge';
 import {
   compilePromptWithModelAdapter,
@@ -193,8 +195,8 @@ function verifyPipelineQuality(params: {
     /preserv|exact identity|packaging/i.test(compiledPrompt.promptText);
   const hasLogoPreservation =
     !cf.hasOriginalLogo ||
-    (/logo/i.test(layoutBlueprint.editableLogoPreservationRule) &&
-      /logo/i.test(compiledPrompt.assetRoleBindings.join(' ')));
+    (/log[oó]tipo|logo/i.test(layoutBlueprint.editableLogoPreservationRule) &&
+      /log[oó]tipo|logo/i.test(compiledPrompt.assetRoleBindings.join(' ')));
   const productAndBrandPreserved = hasProductPreservation && hasLogoPreservation;
   checks.push({
     id: 'check_product_and_logo_preservation',
@@ -318,15 +320,28 @@ export async function runPulmaExecutionPipeline(
     idea: input.idea,
     specialistId: input.specialistId,
   });
+  const routedSkillSummary =
+    orchestration.routedCapability === 'animation-engineering'
+      ? 'ANIMATE.md v2.0 (Animation Engineering)'
+      : orchestration.routedCapability === 'visual-reverse-engineering'
+        ? 'engenharia-reversa-visual (VRE v2.0)'
+        : orchestration.routedCapability === 'creative-shortcuts'
+          ? `Atalhos Criativos PULMA (${requestedShortcuts.join(', ')})`
+          : `pulma-commercial-ad-design · Arquétipo interno: ${archetype.internalRefCode} (${archetype.namePtMz})`;
+
   const step4: PipelineStepRecord = {
     stepNumber: 4,
     stepTitle: 'Carregar competências especialistas e referências internas PULMA',
-    summary: `Skill carregada: ${isVideoTask ? 'PULMA VIDEO DIRECTOR + pulma-commercial-ad-design' : 'pulma-commercial-ad-design'} · Arquétipo interno: ${archetype.internalRefCode} (${archetype.namePtMz}).`,
+    summary: `Competência encaminhada: ${routedSkillSummary}.`,
     status: 'completed',
   };
 
-  // STEP 5: Develop original creative direction using PULMA knowledge
-  const creativeDirection = buildPulmaCreativeDirection({
+  // STEP 5: Develop original creative direction using PULMA internal knowledge.
+  // Keep structured creativeDirection deterministic (zero wasted LLM tokens, strict hex isolation)
+  // so the single authoritative live Gemini call in Step 7 focuses 100% on compiling the
+  // complete VRE-structured, post-ready visual prompt.
+  let commercialLiveExecuted = false;
+  const creativeDirection: PulmaCreativeDirectionDoc = buildPulmaCreativeDirection({
     assetProfile,
     rawReferences: references,
     archetype,
@@ -340,11 +355,18 @@ export async function runPulmaExecutionPipeline(
     status: 'completed',
   };
 
-  // STEP 6: Combine verified user info with chosen creative direction (text-safe blueprint)
+  // STEP 6: Combine verified user info with chosen creative direction (text-safe blueprint when relevant)
+  const needsLayout = taskRequiresLayoutBlueprint({
+    assetProfile,
+    idea: input.idea,
+    routedCapability: orchestration.routedCapability,
+  });
   const layoutBlueprint = buildTextSafeLayoutBlueprint({
     assetProfile,
     archetype,
     aspectRatio: format,
+    idea: input.idea,
+    requiresLayoutBlueprint: needsLayout,
   });
   const upgradedFromExistingPrompt = analyzeAndUpgradeExistingPrompt(
     assetProfile.confirmedFacts.existingPromptText,
@@ -354,18 +376,52 @@ export async function runPulmaExecutionPipeline(
   const step6: PipelineStepRecord = {
     stepNumber: 6,
     stepTitle: 'Combinar dados verificados com a direcção criativa',
-    summary: `Mapa de layout text-safe (${layoutBlueprint.textProductionMode}) gerado com copy exacta em português (Moçambique)${upgradedFromExistingPrompt ? ' e upgrade de prompt existente aplicado' : ''}.`,
+    summary: needsLayout
+      ? `Mapa de layout text-safe (${layoutBlueprint.textProductionMode}) gerado com copy verificada em português (Moçambique)${upgradedFromExistingPrompt ? ' e upgrade de prompt existente aplicado' : ''}.`
+      : `Direcção visual estruturada sem sobreposição promocional desnecessária${upgradedFromExistingPrompt ? ' e upgrade de prompt existente aplicado' : ''}.`,
     status: 'completed',
   };
 
-  // STEP 7: Compile model-specific professional prompt (via configurable adapter registry)
+  // STEP 7: Compile model-specific professional prompt (via consolidated 3-destination registry)
   let compiledPrompt = compilePromptWithModelAdapter({
     adapterId: platformId,
     assetProfile,
     creativeDirection,
     layoutBlueprint,
     upgradedPromptInfo: upgradedFromExistingPrompt,
+    userIdea: input.idea,
   });
+
+  // When routed to `commercial-ad-design` with live Gemini enabled (no shortcut/video override),
+  // compile a complete, post-ready VRE-structured prompt using both `engenharia-reversa-visual`
+  // templates/examples and the matched `pulma-commercial-ad-design` visual reference pattern.
+  let commercialPromptSkillFiles: string[] = [];
+  if (
+    orchestration.routedCapability === 'commercial-ad-design' &&
+    !isVideoTask &&
+    requestedShortcuts.length === 0 &&
+    input.useLiveApi !== false
+  ) {
+    const liveCompiled = await compileCommercialPostReadyPromptWithLiveSkill({
+      adapterId: platformId,
+      adapterDisplayName: compiledPrompt.targetAdapterName,
+      assetProfile,
+      rawReferences: references,
+      archetype,
+      creativeDirection,
+      layoutBlueprint,
+      idea: input.idea,
+      useLiveApi: input.useLiveApi,
+    });
+    if (liveCompiled?.promptText) {
+      compiledPrompt = {
+        ...compiledPrompt,
+        promptText: liveCompiled.promptText,
+      };
+      commercialPromptSkillFiles = liveCompiled.skillFilesLoaded;
+      commercialLiveExecuted = true;
+    }
+  }
 
   // Advanced Creative Direction Shortcut Packs (8-Step Engine)
   let shortcutDeliverable: ShortcutEngineDeliverable | undefined;
@@ -425,10 +481,12 @@ export async function runPulmaExecutionPipeline(
     });
     if (vreRun.valid && vreRun.deliverable) {
       vreDeliverable = vreRun.deliverable;
-      // For RECREATE / PROMPT_ONLY (where user explicitly asked for VRE reconstruction),
-      // deliver the adapted autonomous VRE prompt directly without overriding ADAPT style palettes.
+      // Deliver the specialist VRE skill prompt directly whenever VRE generated a prompt
+      // (RECREATE, PROMPT_ONLY, and ADAPT) while keeping creativeDirection style isolation intact.
       if (
-        (vreDecision.mode === 'RECREATE' || vreDecision.mode === 'PROMPT_ONLY') &&
+        (vreDecision.mode === 'RECREATE' ||
+          vreDecision.mode === 'PROMPT_ONLY' ||
+          vreDecision.mode === 'ADAPT') &&
         vreDeliverable.generatorAdaptation?.deliveredPrompt
       ) {
         compiledPrompt = {
@@ -463,6 +521,9 @@ export async function runPulmaExecutionPipeline(
       };
     }
 
+    // Deterministic storyboard projection for UI compatibility — prevents duplicate live Gemini
+    // calls (`referenceAnalyzer` / `qualityControl`) when `runAnimationEngineer` already owns
+    // the single authoritative live Gemini animation execution pass.
     const vdRun = await runPulmaVideoDirector({
       projectId: input.projectId,
       projectName: input.projectName,
@@ -480,7 +541,7 @@ export async function runPulmaExecutionPipeline(
       durationSec: input.durationSec,
       sceneCount: input.sceneCount,
       fallbackThumb: input.fallbackThumb,
-      useLiveApi: input.useLiveApi,
+      useLiveApi: false,
     });
     if (vdRun.valid && vdRun.deliverable) {
       videoPatch = mapDeliverableToProjectPatch(vdRun.deliverable);
@@ -544,8 +605,16 @@ export async function runPulmaExecutionPipeline(
       ...(animationDeliverable?.skillFilesLoaded || []),
       ...(vreDeliverable?.skillRuntimeTrace.filesInjected || []),
       ...(orchestration.routedCapability === 'commercial-ad-design' ? commSkillPack.filesLoaded : []),
+      ...commercialPromptSkillFiles,
     ]),
   );
+
+  const anyLiveGeminiExecuted =
+    assetProfile.extractionEngine === 'gemini_vision_ocr' ||
+    commercialLiveExecuted ||
+    animationDeliverable?.executionMode === 'gemini_live_multimodal' ||
+    vreDeliverable?.executionEngine === 'gemini_multimodal_skill_runtime' ||
+    shortcutDeliverable?.executionEngine === 'gemini_live_creative_director';
 
   const deliverable = validated.data;
   const projectPatch: Partial<PulmaProject> = {
@@ -557,19 +626,16 @@ export async function runPulmaExecutionPipeline(
       shortcutDeliverable,
     ),
     ...(animationDeliverable ? { animationDeliverable } : {}),
+    platformId: deliverable.compiledPrompt.targetAdapterId,
     routedCapability: orchestration.routedCapability,
     loadedSkillFiles: allLoadedSkills,
-    executionMode:
-      assetProfile.extractionEngine === 'gemini_vision_ocr' ||
-      animationDeliverable?.executionMode === 'gemini_live_multimodal'
-        ? 'gemini_live_multimodal'
-        : 'deterministic_specialist_compiler',
+    executionMode: anyLiveGeminiExecuted
+      ? 'gemini_live_multimodal'
+      : 'deterministic_specialist_compiler',
     honestExecutionNoticePtMz:
-      assetProfile.uninspectedAssetNames &&
-      assetProfile.uninspectedAssetNames.length > 0 &&
-      !orchestration.geminiConfigured
-        ? `Compilador especialista determinístico (GEMINI_API_KEY não configurada). Os ficheiros (${assetProfile.uninspectedAssetNames.join(', ')}) não tiveram pixéis/frames lidos por IA.`
-        : orchestration.honestExecutionNoticePtMz,
+      assetProfile.uninspectedAssetNames && assetProfile.uninspectedAssetNames.length > 0
+        ? `O conteúdo visual de ${assetProfile.uninspectedAssetNames.join(', ')} não foi inspeccionado automaticamente. Adiciona uma breve descrição para melhorar a precisão.`
+        : '',
   };
 
   return {
@@ -711,7 +777,7 @@ export function mapPipelineDeliverableToProjectPatch(
 
   if (workspaceType === 'design') {
     patch.designBrief = {
-      brandIdentity: cf.brandName?.value || (cf.hasOriginalLogo ? 'Marca com logótipo original fornecido' : '[INSERIR NOME DA MARCA]'),
+      brandIdentity: cf.brandName?.value || (cf.hasOriginalLogo ? 'Marca com logótipo original fornecido' : ''),
       communicationObjective: creativeDirection.creativeConceptPtMz,
       targetAudience: 'Público-alvo comercial em Moçambique (leitura mobile-first).',
       productPositioning: productLabel,

@@ -11,10 +11,18 @@ import {
   type StructuredVisualDNA,
   type VideoDirectorMode,
 } from '../../src/schemas/videoDirectorSchema';
+import { z } from 'zod';
 import { detectBannedVaguePhrases } from './creativeBriefEngine';
+import {
+  getGeminiRuntimeStatus,
+  invokeGeminiStructured,
+  throwIfLiveGeminiFailed,
+} from './geminiRuntime';
 
-const GEMINI_API_URL =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+const AiCriticReviewPayloadSchema = z.object({
+  score: z.number().min(0).max(100),
+  critique: z.string().min(1),
+});
 
 function detectContradictions(
   scenes: DirectorScene[],
@@ -198,11 +206,15 @@ export async function runQualityControlEngine(input: {
 
   // Check 10: Model appropriateness & standalone independence
   const veoBundle = input.modelBundles['google-flow-veo'];
-  const klingBundle = input.modelBundles['kling-ai'];
+  const nanoBundle = input.modelBundles['nano-banana'];
+  const gptBundle = input.modelBundles['gpt-image'];
   const adaptersDiffer =
-    !veoBundle ||
-    !klingBundle ||
-    veoBundle.videoPrompts[0]?.compiledPrompt !== klingBundle.videoPrompts[0]?.compiledPrompt;
+    (!veoBundle ||
+      !nanoBundle ||
+      veoBundle.videoPrompts[0]?.compiledPrompt !== nanoBundle.imagePrompts[0]?.compiledPrompt) &&
+    (!nanoBundle ||
+      !gptBundle ||
+      nanoBundle.imagePrompts[0]?.compiledPrompt !== gptBundle.imagePrompts[0]?.compiledPrompt);
   const noChatDependency = !/as mentioned above|previous prompt|from the earlier chat|conforme conversado anteriormente/i.test(
     promptBlob,
   );
@@ -313,46 +325,24 @@ export async function runQualityControlEngine(input: {
       'GEMINI_API_KEY não configurada no servidor (ou modo offline de desenvolvimento); validação efectuada pelos 10 controlos determinísticos.',
   };
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (apiKey && input.useLiveApi !== false) {
-    try {
-      const resp = await fetch(`${GEMINI_API_URL}?key=${encodeURIComponent(apiKey)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: `És um revisor sénior de direcção criativa publicitária. Avalia de forma crítica e objectiva (0–100) este pacote do PULMA VIDEO DIRECTOR. Responde em JSON: {"score": number, "critique": string (em pt-MZ)}.\nBriefing: ${JSON.stringify(input.brief)}\nCenas: ${input.scenes.length}\nControlos determinísticos: ${deterministicScore}/100.`,
-                },
-              ],
-            },
-          ],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
-        }),
-      });
-      if (resp.ok) {
-        const json = (await resp.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        };
-        const raw = json.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (raw) {
-          const parsed = JSON.parse(raw) as { score?: number; critique?: string };
-          aiCriticReview = {
-            executed: true,
-            score: Math.max(0, Math.min(100, Number(parsed.score ?? deterministicScore))),
-            critique: String(parsed.critique ?? 'Revisão crítica concluída.'),
-          };
-        }
-      }
-    } catch {
-      aiCriticReview = {
-        executed: false,
-        reasonNotExecuted: 'Segunda passagem Gemini indisponível neste pedido; mantidos resultados determinísticos.',
-      };
+  const runtime = getGeminiRuntimeStatus();
+  if (runtime.configured && input.useLiveApi !== false) {
+    const liveRes = await invokeGeminiStructured({
+      systemInstruction:
+        'És um revisor sénior de direcção criativa publicitária da PULMA AI. Avalia objectivamente (0–100) o pacote do PULMA VIDEO DIRECTOR e devolve JSON válido {"score": number, "critique": string em pt-MZ}.',
+      userPrompt: `Briefing: ${JSON.stringify(input.brief)}\nCenas: ${input.scenes.length}\nControlos determinísticos: ${deterministicScore}/100.`,
+      schema: AiCriticReviewPayloadSchema,
+    });
+
+    if (!liveRes.ok) {
+      throwIfLiveGeminiFailed(liveRes);
     }
+
+    aiCriticReview = {
+      executed: true,
+      score: Math.max(0, Math.min(100, Math.round(liveRes.data.score))),
+      critique: liveRes.data.critique.trim(),
+    };
   }
 
   return QualityAssessmentSchema.parse({
@@ -364,6 +354,6 @@ export async function runQualityControlEngine(input: {
     missingInformationQuestions,
     aiCriticReview,
     externalGenerationDisclaimer:
-      'Aviso de transparência: mesmo uma pontuação técnica de 100% nos controlos da PULMA não garante geração perfeita ou idêntica em plataformas externas de IA (Google Flow, Veo, Kling, Nano Banana). Utiliza os keyframes e restrições de continuidade para maximizar consistência.',
+      'Aviso de transparência: mesmo uma pontuação técnica de 100% nos controlos da PULMA não garante geração perfeita ou idêntica em plataformas externas de IA (Gemini — Nano Banana, ChatGPT Images, Google Flow — Veo). Utiliza os keyframes e restrições de continuidade para maximizar consistência.',
   });
 }

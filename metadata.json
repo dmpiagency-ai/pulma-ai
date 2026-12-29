@@ -1,0 +1,10 @@
+{
+  "name": "PULMA AI — Estúdio de Inteligência Criativa",
+  "description": "A inteligência nas tuas mãos. Transforma referências visuais em direcção criativa profissional, storyboards e prompts de produção para ferramentas de IA.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -13,9 +13,19 @@ import {
 } from '../../src/data/shortcutPacks/presetsAndIndex';
 import { getModelAdapter } from './adapters/modelAdapterRegistry';
 import type { AspectRatioOption, VisualReferenceItem } from '../../src/types/pulma';
-
-const GEMINI_API_URL =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+import {
+  collectMediaPartsFromReferences,
+  GeminiRuntimeError,
+  getGeminiRuntimeStatus,
+  invokeGeminiText,
+  throwIfLiveGeminiFailed,
+  type GeminiMediaPart,
+} from './geminiRuntime';
+import {
+  loadCommercialArchetypeReferenceImage,
+  loadPostReadyVrePromptBlueprint,
+} from './knowledge/skillRegistryLoader';
+import { userExplicitlyRequestedBlankTextZones } from './knowledge/commercialAdKnowledge';
 
 interface SubjectCreativeProfile {
   domain: SubjectDomainId;
@@ -566,7 +576,7 @@ export function detectSubjectDomainProfile(text: string): SubjectCreativeProfile
   if (/\b(sumo|bebida|refrigerante|cerveja|vinho|[áa]gua mineral|ch[áa] gelado|energ[eé]tico|soda|juice|drink|beverage|garrafa|lata)\b/i.test(lower)) {
     return SUBJECT_PROFILES.beverage_bottle_can;
   }
-  if (/\b(comida|food|prato|frango|pizza|hamb[úu]rguer|burger|ketchup|molho|chocolate|bolo|gelado|p[ãa]o|caf[eé]|restaurante|refei[çc][ãa]o|batata|cookie|biscoito)\b/i.test(lower)) {
+  if (/\b(comida|food|prato|frango|pizza|hamb[úu]rguer|burger|ketchup|molho|chocolate|bolo|gelado|p[ãa]o|caf[eé]|restaurante|refei[çc][ãa]o|batata|cookie|biscoito|menu|card[áa]pio|almo[çc]o|jantar|grelhad[ao]|churrasco|lanche|takeaway)\b/i.test(lower)) {
     return SUBJECT_PROFILES.food_culinary;
   }
   if (/\b(retrato|portrait|modelo|model|mulher|homem|fashion|moda|vestido|roupa|editorial de moda|pessoa)\b/i.test(lower)) {
@@ -593,6 +603,72 @@ export interface CreativeShortcutEngineInput {
   useLiveApi?: boolean;
 }
 
+function isPostReadyPosterIntent(idea: string, activeDefs: ShortcutDefinition[]): boolean {
+  if (userExplicitlyRequestedBlankTextZones(idea)) return false;
+  const posterCommands = new Set([
+    '/socialpromo',
+    '/campaignkeyvisual',
+    '/surrealad',
+    '/oversizedtype',
+    '/typographicarchitecture',
+    '/editorialcutout',
+    '/tornpapereditorial',
+    '/artdirector',
+  ]);
+  if (activeDefs.some((d) => posterCommands.has(d.command))) return true;
+  return /\b(an[úu]ncio|publicidade|cartaz|flyer|banner|promo[çc][ãa]o|promover|oferta|desconto|pre[çc]o|campanha|post|publica[çc][ãa]o|menu|card[áa]pio|instagram|facebook|story|stories|whatsapp)\b/i.test(
+    idea || '',
+  );
+}
+
+function mapDomainToSkillArchetypeId(domain: SubjectDomainId, idea: string): string | null {
+  if (domain === 'food_culinary') return 'price-led-food-promo';
+  if (domain === 'beverage_bottle_can') return 'bold-brand-packshot-campaign';
+  if (domain === 'handbag_fashion_accessory') {
+    return /\b(t[eé]nis|sapato|sneaker|cal[çc]ado)\b/i.test(idea)
+      ? 'oversized-type-foreground-hero'
+      : 'editorial-cutout-collage';
+  }
+  if (domain === 'human_fashion_portrait') return 'editorial-cutout-collage';
+  if (domain === 'perfume_fragrance' || domain === 'skincare_cosmetics' || domain === 'smartphone_technology') {
+    return 'minimal-product-feature-callouts';
+  }
+  if (/\b(supermercado|mercearia|servi[çc]o|tabela|cat[áa]logo)\b/i.test(idea)) {
+    return 'retail-service-trust-catalog';
+  }
+  return null;
+}
+
+function deriveShortcutPosterHeadline(
+  idea: string,
+  cf?: VerifiedAssetProfile['confirmedFacts'],
+): string {
+  if (cf?.product?.value?.trim()) {
+    return cf.promotionalPrice?.value
+      ? `PROMOÇÃO · ${cf.product.value.trim().toUpperCase()}`
+      : cf.product.value.trim().toUpperCase();
+  }
+  if (cf?.service?.value?.trim()) {
+    return cf.service.value.trim().toUpperCase();
+  }
+  const cleaned = (idea || '')
+    .replace(/(?:^|\s)\/[a-z0-9_-]+/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(
+      /^(?:cria(?:r)?|gera(?:r)?|faz(?:er)?|prepara(?:r)?|quero|monte|montar)\s+(?:uma?\s+)?(?:arte|post|publica[çc][ãa]o|cartaz|an[úu]ncio|campanha|flyer|imagem)?\s*(?:\d+:\d+\s*)?(?:para\s+)?(?:promover\s+|divulgar\s+|anunciar\s+)?(?:o\s+|a\s+|os\s+|as\s+)?/i,
+      '',
+    )
+    .replace(/,\s*\d[\d.,\s]*(?:mt|mzn|meticais|usd|\$|€)\b/gi, '')
+    .replace(/[.!?]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (cleaned.length >= 3 && cleaned.length <= 72) {
+    return cleaned.toUpperCase();
+  }
+  return '';
+}
+
 function buildForgedConcepts(params: {
   profile: SubjectCreativeProfile;
   subjectLabel: string;
@@ -612,7 +688,7 @@ function buildForgedConcepts(params: {
       `LIGHTING: ${fc.light}`,
       `MATERIALS: ${profile.materialPhysics}`,
       `STORYTELLING: ${fc.story}`,
-      'TEXT-SAFE DISCIPLINE: Reserve uncluttered negative space for exact Portuguese campaign copy and original editable logo placement; render zero gibberish lettering or fake logos.',
+      'POST-READY FINISHING: Complete agency-grade campaign visual with crisp integrated Portuguese headline hierarchy, authentic surface textures, grounded shadows, and zero gibberish lettering, fake prices, or synthetic logos.',
     ].join('\n\n');
 
     return {
@@ -642,36 +718,157 @@ async function tryGeminiShortcutEnrichment(params: {
   activeDefs: ShortcutDefinition[];
   intensity: CreativeIntensity;
   format: AspectRatioOption;
+  adapterId: string;
   adapterName: string;
 }): Promise<string | null> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || params.input.useLiveApi === false) return null;
-  try {
-    const prompt = [
-      'Act as PULMA AI Senior Creative Director, Art Director, and Prompt Engineer.',
-      `Expand the user request using these active shortcut methods (never just append keywords): ${params.activeDefs.map((d) => `${d.command}: ${d.creativeDirection}`).join(' | ')}.`,
-      `Subject domain: ${params.profile.labelPtMz}. Creative intensity: ${params.intensity}. Format: ${params.format}. Destination: ${params.adapterName}.`,
-      `User intention: ${params.input.idea}`,
-      'Output ONE detailed, self-contained English generation prompt preserving exact subject/product identity, unified perspective/lighting/shadows, realistic materials, and zero invented commercial claims or fake EXIF.',
-    ].join('\n\n');
+  const runtime = getGeminiRuntimeStatus();
+  if (!runtime.configured || params.input.useLiveApi === false) return null;
 
-    const resp = await fetch(`${GEMINI_API_URL}?key=${encodeURIComponent(apiKey)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.55 },
-      }),
-    });
-    if (!resp.ok) return null;
-    const data = (await resp.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    return text && text.length >= 260 ? text : null;
-  } catch {
-    return null;
+  const postReadyPoster = isPostReadyPosterIntent(params.input.idea || '', params.activeDefs);
+  const wantsBlankText = userExplicitlyRequestedBlankTextZones(params.input.idea || '');
+  const isChatGpt = params.adapterId === 'gpt-image';
+
+  // Load Engenharia Reversa Visual (VRE) PROMPT_TEMPLATE.md + matched benchmark poster prompt example
+  const vreBlueprint = loadPostReadyVrePromptBlueprint({
+    queryText: `${params.input.idea} ${params.profile.labelPtMz} ${params.activeDefs.map((d) => d.command).join(' ')}`,
+    categoryHint: params.profile.domain,
+    maxExamples: 1,
+  });
+
+  // Load matching skill layout `.webp` reference image when post-ready poster mode is active
+  // and user did NOT supply an explicit style_reference
+  const hasExplicitUserStyle = (params.input.references || []).some(
+    (r) => r.usageMode === 'style_reference',
+  );
+  const mappedArchetypeId = postReadyPoster && !hasExplicitUserStyle
+    ? mapDomainToSkillArchetypeId(params.profile.domain, params.input.idea || '')
+    : null;
+  const archetypeRefImg = mappedArchetypeId
+    ? loadCommercialArchetypeReferenceImage(mappedArchetypeId)
+    : null;
+
+  // Inject ONLY the active shortcut definitions — WITHOUT raw uppercase *_LOCK codes
+  const shortcutSpecBlocks = params.activeDefs.map((d) =>
+    [
+      `### ${d.command} (${d.displayNamePtMz} · pack=${d.packId})`,
+      `Creative direction: ${d.creativeDirection}`,
+      `Concept logic: ${d.conceptLogic}`,
+      `Visual metaphor: ${d.visualMetaphor}`,
+      `Composition: ${d.compositionStrategy}`,
+      `Spatial relationships: ${d.spatialRelationships}`,
+      `Camera: ${d.cameraDirection}`,
+      `Lighting: ${d.lightingDirection}`,
+      `Materials: ${d.materialStrategy}`,
+      `Negative constraints: ${d.negativeConstraints.join(', ')}`,
+    ].join('\n'),
+  );
+
+  const systemInstruction = [
+    'You are PULMA AI Senior Creative Director, Advertising Art Director, and Visual Reverse Engineering (VRE) Prompt Engineer.',
+    'Fuse the active creative shortcuts with the Engenharia Reversa Visual (VRE) autonomous prompt architecture and benchmark templates below.',
+    '',
+    'CRITICAL OUTPUT RULES:',
+    postReadyPoster
+      ? '- POST-READY ARTWORK MANDATE: Generate ONE complete, self-contained, READY-TO-PUBLISH social media poster/advertisement prompt where crisp, legible Portuguese (pt-MZ) headline typography, visual hierarchy, graphic badges/accents, and hero photography/CGI are rendered DIRECTLY INSIDE THE GENERATED IMAGE — modeled on the VRE benchmark examples below.'
+      : wantsBlankText
+        ? '- The user explicitly requested a text-free / blank-zone visual: omit poster typography and keep clean unobstructed space.'
+        : '- Generate ONE complete, self-contained, publication-grade visual generation prompt following the VRE autonomous prompt architecture below.',
+    '- STRICTLY FORBIDDEN PHRASES (NEVER OUTPUT THESE): "crafted for hybrid post-production typesetting", "cleanly reserved for crisp post-production headline typography", "strictly preserved for a post-production call-to-action strip", "apply externally in layout zone", "apply externally in layout software", or "No embedded text, no generated letters" (unless user explicitly asked for no text).',
+    '- NEVER output raw internal lock tag codes or lists such as "PRODUCT LOCK | SUBJECT GEOMETRY LOCK | TEXT-SAFE ZONE LOCK | BRAND LOGO LOCK | PBR MATERIAL HONESTY LOCK | NO FAKE ENGINE CLAIM LOCK" or a section titled "Preservation Locks:". Express subject/product/material fidelity naturally inside the art direction.',
+    '- NEVER use banned vague buzzwords: ultra-realistic, hyper-realistic, photorealistic, stunning, masterpiece, 8k, 4k, visually stunning.',
+    '- STRICT FACTUAL HONESTY: NEVER invent fake prices, fake phone numbers, fake WhatsApp numbers, fake street addresses, or fake brand names that were NOT provided by the user. If the user asks to promote a Friday menu ("menu de sexta-feira") without giving a price or phone number, render a strong, appetizing Portuguese headline (e.g., "MENU ESPECIAL DE SEXTA-FEIRA") and a brief authentic thematic subline ONLY from the user prompt, and explicitly forbid invented prices or phone numbers in the negative constraints.',
+    '- STRICT BENCHMARK ISOLATION: The VRE benchmark examples and optional skill layout reference image are strictly structural, compositional, and typographic models. NEVER copy their brand names (Heinz, FoodNest, Juniora, Veloura, Gather Bytes), products, or people into the prompt.',
+    '- SOURCE MATERIAL PRESERVATION: If user images are attached, faithfully preserve the real hero subject/product/dish identity, shape, colours, label, and proportions while replacing accidental messy backgrounds.',
+    '- If CGI/Unreal aesthetic shortcuts are active, describe physically authentic indirect bounce lighting, material roughness contrast, and architectural micro-detail naturally without claiming real Unreal Engine rendering.',
+    isChatGpt
+      ? '- TARGET FORMAT (ChatGPT Images): Organize cleanly into cohesive VRE sections (Opening Deliverable, Composition & Spatial Map, Background & Environment, Hero Subject, Text & Typography with exact Portuguese copy in quotes when poster mode is active, Graphic Elements, Color System, Camera & Lighting, Material Realism, Final Output) using affirmative clean-execution phrasing.'
+      : '- TARGET FORMAT (Gemini — Nano Banana): Follow the clean VRE autonomous prompt structure (TASK & FORMAT, COMPOSITION AND SPATIAL MAP, BACKGROUND AND ENVIRONMENT, HERO SUBJECT, TEXT AND TYPOGRAPHY with exact Portuguese copy in quotes when poster mode is active, GRAPHIC ELEMENTS, COLOR SYSTEM, CAMERA AND PERSPECTIVE, LIGHTING, MATERIAL REALISM, NEGATIVE CONSTRAINTS, FINAL OUTPUT).',
+    '- Output ONLY the final ready-to-copy generation prompt (no preamble, no markdown code fences, no meta-commentary).',
+    '',
+    '=== ACTIVE CREATIVE SHORTCUTS ===',
+    ...shortcutSpecBlocks,
+    '',
+    vreBlueprint.combinedGuideText,
+  ].join('\n\n');
+
+  const cf = params.input.assetProfile?.confirmedFacts;
+  const derivedHeadline = postReadyPoster
+    ? deriveShortcutPosterHeadline(params.input.idea || '', cf)
+    : '';
+  const factualLines = [
+    cf?.product?.value ? `Confirmed product: ${cf.product.value}` : '',
+    cf?.brandName?.value ? `Confirmed brand: ${cf.brandName.value}` : '',
+    cf?.hasOriginalLogo
+      ? 'Original brand logo supplied by user: preserve its exact geometry and authentic colours cleanly in the top header corner without altering or redrawing it.'
+      : '',
+    cf?.promotionalPrice?.value
+      ? `Confirmed promotional price (render verbatim in a crisp high-contrast badge): "${cf.promotionalPrice.value}"`
+      : 'Confirmed price: NONE (do NOT invent any price)',
+    cf?.contacts?.[0]?.value
+      ? `Confirmed contact (render verbatim in bottom strip): "${cf.contacts[0].value}"`
+      : 'Confirmed phone/contact: NONE (do NOT invent any phone or WhatsApp number)',
+    cf?.addresses?.[0]?.value
+      ? `Confirmed address (render verbatim): "${cf.addresses[0].value}"`
+      : 'Confirmed address: NONE (do NOT invent any address)',
+    derivedHeadline
+      ? `Suggested Portuguese main headline derived strictly from user request: "${derivedHeadline}"`
+      : '',
+  ].filter(Boolean);
+
+  const { mediaParts: userMediaParts } = collectMediaPartsFromReferences(params.input.references || []);
+  const combinedMediaParts: GeminiMediaPart[] = [
+    ...userMediaParts.slice(0, 3),
+    ...(archetypeRefImg ? [archetypeRefImg.mediaPart] : []),
+  ];
+
+  const mediaGuidance: string[] = [];
+  if (userMediaParts.length > 0) {
+    mediaGuidance.push(
+      `The first ${userMediaParts.length} attached image(s) are the USER'S SOURCE MATERIAL (preserve the real hero subject/product faithfully).`,
+    );
   }
+  if (archetypeRefImg) {
+    mediaGuidance.push(
+      `The LAST attached image (${archetypeRefImg.fileName}) is a PULMA SKILL STRUCTURAL LAYOUT BENCHMARK ONLY — borrow its poster layout rhythm and typographic polish without ever copying its brand, product, or copy.`,
+    );
+  }
+
+  const userPrompt = [
+    `Subject domain: ${params.profile.labelPtMz}. Creative intensity: ${params.intensity}. Format: ${params.format}. Destination model: ${params.adapterName}.`,
+    `User intention (Portuguese): ${params.input.idea}`,
+    `Verified facts & typography constraints:\n${factualLines.join('\n')}`,
+    mediaGuidance.length > 0 ? `Attached visual context:\n${mediaGuidance.join('\n')}` : '',
+    postReadyPoster
+      ? 'Compile ONE complete, post-ready visual advertising prompt following the Engenharia Reversa Visual benchmark structure so the user can generate a finished, publish-ready social media visual immediately.'
+      : 'Compile ONE complete, self-contained visual generation prompt following the Engenharia Reversa Visual structure, preserving exact subject identity, unified lighting/perspective, and realistic materials.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const res = await invokeGeminiText({
+    systemInstruction,
+    userPrompt,
+    mediaParts: combinedMediaParts.slice(0, 4),
+  });
+
+  if (!res.ok) {
+    throwIfLiveGeminiFailed(res);
+  }
+
+  const trimmed = res.text
+    .replace(/^```(?:text|markdown)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  if (trimmed.length < 260) {
+    throw new GeminiRuntimeError({
+      code: 'PROVIDER_ERROR',
+      httpStatus: 502,
+      model: res.model,
+      message: 'A resposta do motor de atalhos via Gemini foi demasiado curta para um prompt autónomo completo.',
+    });
+  }
+
+  return trimmed;
 }
 
 export async function runCreativeShortcutEngine(
@@ -820,18 +1017,23 @@ export async function runCreativeShortcutEngine(
   const mergedMaterialBehavior = `${profile.materialPhysics} ${activeDefs.map((d) => d.materialStrategy).slice(0, 2).join(' ')}`;
 
   // STEP 6 — PROTECT THE SUBJECT
+  const postReadyPoster = isPostReadyPosterIntent(input.idea || '', activeDefs);
+  const posterHeadline = postReadyPoster
+    ? deriveShortcutPosterHeadline(input.idea || '', cf)
+    : '';
+
   const preservationSet = new Set<string>([
     ...profile.preservationRules,
-    ...activeDefs.flatMap((d) => d.preservationLocks),
+    'Maintain authentic perspective, grounded contact shadows, and faithful real-world surface textures without distorting the primary subject or brand identity.',
   ]);
   if (cf?.hasOriginalLogo) {
-    preservationSet.add('ORIGINAL BRAND LOGO LOCK: Preserve supplied logo geometry and colors externally without AI regeneration.');
+    preservationSet.add('Preserve the supplied original brand logo geometry and colours cleanly in the top header corner without redrawing or distorting it.');
   }
   if (cf?.promotionalPrice?.value) {
-    preservationSet.add(`CONFIRMED PRICE FACT: "${cf.promotionalPrice.value}" (apply in clean external typography zone).`);
+    preservationSet.add(`Render the confirmed promotional price verbatim: "${cf.promotionalPrice.value}".`);
   }
   if (cf?.contacts?.[0]?.value) {
-    preservationSet.add(`CONFIRMED CONTACT FACT: "${cf.contacts[0].value}" (apply in clean external footer zone).`);
+    preservationSet.add(`Render the confirmed contact verbatim in the bottom strip: "${cf.contacts[0].value}".`);
   }
   const subjectProtectionRules = Array.from(preservationSet);
 
@@ -840,8 +1042,9 @@ export async function runCreativeShortcutEngine(
     'no generic stock-image layout',
     'no random floating clutter',
     'no mismatched perspective or shadow angles',
-    'no invented commercial claims or specifications',
-    'no garbled embedded text or fake logos',
+    'no invented prices or fake phone numbers',
+    'no misspelled Portuguese words or garbled letters',
+    'no fake logos',
   ]);
   const negativeConstraints = Array.from(negSet);
   const negativePromptText = negativeConstraints.join(', ');
@@ -860,30 +1063,47 @@ export async function runCreativeShortcutEngine(
     activeDefs,
     intensity,
     format,
+    adapterId: adapter.adapterId,
     adapterName: adapter.displayName,
   });
+
+  const typographyBlock = postReadyPoster
+    ? [
+        'TEXT AND TYPOGRAPHY:',
+        posterHeadline
+          ? `Render a bold, high-contrast Portuguese display headline in the upper poster band: "${posterHeadline}".`
+          : 'Render a crisp, high-contrast Portuguese headline aligned with the campaign topic in the upper poster band.',
+        cf?.promotionalPrice?.value
+          ? `Feature a crisp accent price badge reading "${cf.promotionalPrice.value}" without overlapping the hero subject.`
+          : 'Do not invent any price or discount figure.',
+        cf?.contacts?.[0]?.value
+          ? `Include a grounded bottom contact bar reading "${cf.contacts[0].value}".`
+          : 'Do not invent any phone number, WhatsApp number, or street address.',
+      ].join(' ')
+    : '';
 
   const baseCompiledPrompt =
     hasConceptForge && forgedConcepts
       ? forgedConcepts[selectedConceptIndex].completeGenerationPrompt
       : liveEnrichedPrompt ||
         [
-          `TASK & ART DIRECTION (${adapter.displayName.toUpperCase()} · ${format} · ${intensity.toUpperCase()}):`,
-          `Create an original commercial key visual for "${subjectLabel}" (${profile.labelPtMz}) directed by [${activeDefs.map((d) => d.command).join(' ')}]. ${primary.creativeDirection}`,
+          `TASK & FORMAT (${adapter.displayName.toUpperCase()} · ${format} · ${intensity.toUpperCase()}):`,
+          postReadyPoster
+            ? `Create a complete, ready-to-publish ${format} commercial social media poster for "${subjectLabel}" (${profile.labelPtMz}) directed by [${activeDefs.map((d) => d.command).join(' ')}]. ${primary.creativeDirection}`
+            : `Create an original commercial key visual for "${subjectLabel}" (${profile.labelPtMz}) directed by [${activeDefs.map((d) => d.command).join(' ')}]. ${primary.creativeDirection}`,
           `CONCEPT & VISUAL METAPHOR:\n${visualMetaphorApplied} ${hasSurpriseArt ? 'Unexpected bold concept chosen specifically to break category clichés.' : primary.conceptLogic}`,
-          `COMPOSITION & VISUAL HIERARCHY:\n${mergedComposition}\nHierarchy: ${primary.visualHierarchy}`,
-          `ENVIRONMENT & SPATIAL RELATIONSHIPS:\n${profile.environmentConcept} ${mergedSpatialLayers}`,
-          `CAMERA & PERSPECTIVE:\n${mergedCamera} Keep consistent horizon line and perspective across every scene layer (no fabricated EXIF metadata).`,
-          `LIGHTING & ATMOSPHERE:\n${mergedLighting}`,
+          `COMPOSITION AND SPATIAL MAP:\n${mergedComposition}\nHierarchy: ${primary.visualHierarchy}`,
+          `BACKGROUND AND ENVIRONMENT:\n${profile.environmentConcept} ${mergedSpatialLayers}`,
+          ...(typographyBlock ? [typographyBlock] : []),
+          `CAMERA AND PERSPECTIVE:\n${mergedCamera} Keep consistent horizon line and perspective across every scene layer (no fabricated EXIF metadata).`,
+          `LIGHTING AND ATMOSPHERE:\n${mergedLighting}`,
           `COLOR SYSTEM:\n${colorSystem}.`,
-          `MATERIAL BEHAVIOR & REALISM:\n${mergedMaterialBehavior}`,
-          `SUBJECT & BRAND PRESERVATION:\n${subjectProtectionRules.join(' ')}`,
-          `DESTINATION ADAPTATION (${adapter.displayName}):\n${adapterInstructions}`,
-          ...(adapter.adapterId === 'midjourney-v7'
-            ? [`--ar ${format} --no ${negativeConstraints.slice(0, 8).map((n) => n.replace(/^no\s+/i, '')).join(', ')}`]
-            : adapter.adapterId === 'flux-pro' || adapter.adapterId === 'gpt-image' || adapter.adapterId === 'meta-ai'
-              ? ['Keep all reserved typography margins clean and uncluttered for exact external Portuguese copy and original logo placement.']
-              : [`NEGATIVE CONSTRAINTS:\n${negativePromptText}.`]),
+          `MATERIAL REALISM:\n${mergedMaterialBehavior}`,
+          `SUBJECT & BRAND FIDELITY:\n${subjectProtectionRules.join(' ')}`,
+          `FINAL OUTPUT (${adapter.displayName}):\n${adapterInstructions} Finished, agency-grade visual ready for immediate publication.`,
+          ...(adapter.adapterId === 'gpt-image'
+            ? ['Keep all typography razor-sharp in clean Portuguese with zero spelling errors, zero invented prices or contacts, and zero stray watermarks.']
+            : [`NEGATIVE CONSTRAINTS:\n${negativePromptText}.`]),
         ].join('\n\n');
 
   // STEP 8 — VALIDATE (7 deterministic checks)

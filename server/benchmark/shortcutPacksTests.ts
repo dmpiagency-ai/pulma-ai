@@ -212,8 +212,8 @@ async function main() {
         seenPrompts.add(d.compiledPrompt.promptText);
       }
 
-      // Check model adaptation across 5 destination platforms
-      for (const adapterId of ['nano-banana', 'gpt-image', 'meta-ai', 'midjourney-v7', 'flux-pro', 'google-flow-veo']) {
+      // Check model adaptation across the 3 official destination platforms
+      for (const adapterId of ['nano-banana', 'gpt-image', 'google-flow-veo']) {
         const mRes = await runCreativeShortcutEngine({
           idea: 'Campanha para o meu perfume artesanal',
           commands: ['/artdirector', '/surrealad'],
@@ -222,15 +222,10 @@ async function main() {
           useLiveApi: false,
         });
         assert.equal(mRes.valid, true, `Adapter ${adapterId} failed`);
-        if (adapterId === 'midjourney-v7') {
-          assert.match(mRes.deliverable!.compiledPrompt.promptText, /--ar\s+4:5/);
-        }
-        if (adapterId === 'gpt-image' || adapterId === 'meta-ai') {
-          assert.equal(mRes.deliverable!.compiledPrompt.promptText.includes('--ar'), false);
-        }
+        assert.equal(mRes.deliverable!.compiledPrompt.promptText.includes('--ar'), false);
       }
 
-      return '10/10 domínios únicos com metáforas, paletas, materiais e prompts próprios (QA 100/100) + 6 adaptadores verificados';
+      return '10/10 domínios únicos com metáforas, paletas, materiais e prompts próprios (QA 100/100) + 3 destinos oficiais verificados';
     },
   );
 

@@ -25,7 +25,16 @@ export type SpecialistId =
 
 export type WorkspaceType = 'video' | 'design' | 'image';
 
-export type AspectRatioOption = '9:16' | '4:5' | '1:1' | '16:9';
+export type AspectRatioOption =
+  | '1:1'
+  | '4:5'
+  | '9:16'
+  | '3:4'
+  | '16:9'
+  | '4:3'
+  | '3:2'
+  | '2:3'
+  | '21:9';
 
 export type ReferenceRole =
   | ReferenceRoleId
@@ -72,6 +81,8 @@ export interface ExternalPlatformCapability {
   name: string;
   category: 'video' | 'image';
   vendor: string;
+  officialUrl: string;
+  availabilityNotePtMz: string;
   supportedRatios: AspectRatioOption[];
   maxDurationSec?: number;
   supportsNegativePrompt: boolean;
@@ -103,6 +114,8 @@ export interface VisualReferenceItem {
   detectedCategory?: AssetClassificationCategory;
   mediaKind?: 'image' | 'video' | 'audio' | 'document';
   mimeType?: string;
+  serverMediaId?: string;
+  fileSizeBytes?: number;
 }
 
 export interface ColorSwatch {

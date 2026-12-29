@@ -8,8 +8,9 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { DEFAULT_PLATFORMS, loadPlatformRegistry, savePlatformRegistry } from '../data/platforms';
+import { DEFAULT_PLATFORMS } from '../data/platforms';
 import type {
+  AspectRatioOption,
   ExternalPlatformCapability,
   PulmaHistoryEntry,
   PulmaProject,
@@ -19,6 +20,19 @@ import type {
 const PROJECTS_LOCAL_KEY = 'pulma_projects_real_v2';
 const HISTORY_LOCAL_KEY = 'pulma_history_real_v1';
 const WELCOME_SEEN_KEY = 'pulma_welcome_seen_v1';
+const DEFAULT_FORMAT_KEY = 'pulma_default_format_v1';
+
+const VALID_FORMATS: AspectRatioOption[] = [
+  '1:1',
+  '4:5',
+  '9:16',
+  '3:4',
+  '16:9',
+  '4:3',
+  '3:2',
+  '2:3',
+  '21:9',
+];
 
 export interface ToastItem {
   id: string;
@@ -34,6 +48,8 @@ interface PulmaContextValue {
   health: ServerHealthStatus;
   loadingProjects: boolean;
   welcomeSeen: boolean;
+  defaultFormat: AspectRatioOption;
+  setDefaultFormat: (format: AspectRatioOption) => void;
   markWelcomeSeen: () => void;
   resetWelcome: () => void;
   getProjectById: (id: string) => PulmaProject | undefined;
@@ -45,15 +61,10 @@ interface PulmaContextValue {
     event: Omit<PulmaHistoryEntry, 'id' | 'timestamp'> & { id?: string; timestamp?: string },
   ) => Promise<void>;
   clearHistory: () => Promise<void>;
-  savePlatform: (platform: ExternalPlatformCapability) => void;
-  deletePlatform: (id: string) => void;
-  resetPlatforms: () => void;
   toasts: ToastItem[];
   notify: (title: string, description?: string, tone?: ToastItem['tone']) => void;
   dismissToast: (id: string) => void;
   refreshHealth: () => Promise<void>;
-  platformModalOpen: boolean;
-  setPlatformModalOpen: (open: boolean) => void;
 }
 
 const PulmaContext = createContext<PulmaContextValue | null>(null);
@@ -103,6 +114,16 @@ function writeLocalHistory(entries: PulmaHistoryEntry[]): void {
   }
 }
 
+function readDefaultFormat(): AspectRatioOption {
+  if (typeof window === 'undefined') return '4:5';
+  try {
+    const raw = window.localStorage.getItem(DEFAULT_FORMAT_KEY) as AspectRatioOption | null;
+    return raw && VALID_FORMATS.includes(raw) ? raw : '4:5';
+  } catch {
+    return '4:5';
+  }
+}
+
 export function PulmaProvider({ children }: { children: ReactNode }) {
   const [projects, setProjects] = useState<PulmaProject[]>(() => readLocalProjects());
   const projectsRef = useRef<PulmaProject[]>(projects);
@@ -110,8 +131,8 @@ export function PulmaProvider({ children }: { children: ReactNode }) {
 
   const [history, setHistory] = useState<PulmaHistoryEntry[]>(() => readLocalHistory());
   const [loadingProjects, setLoadingProjects] = useState(true);
-  const [platforms, setPlatforms] = useState<ExternalPlatformCapability[]>(() => loadPlatformRegistry());
-  const [platformModalOpen, setPlatformModalOpen] = useState(false);
+  const platforms = DEFAULT_PLATFORMS;
+  const [defaultFormat, setDefaultFormatState] = useState<AspectRatioOption>(() => readDefaultFormat());
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [welcomeSeen, setWelcomeSeen] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -136,6 +157,19 @@ export function PulmaProvider({ children }: { children: ReactNode }) {
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  const setDefaultFormat = useCallback(
+    (next: AspectRatioOption) => {
+      setDefaultFormatState(next);
+      try {
+        window.localStorage.setItem(DEFAULT_FORMAT_KEY, next);
+      } catch {
+        // ignore
+      }
+      notify('Formato predefinido actualizado', `Novas criações vão abrir em ${next}.`, 'success');
+    },
+    [notify],
+  );
 
   const refreshHealth = useCallback(async () => {
     try {
@@ -179,7 +213,7 @@ export function PulmaProvider({ children }: { children: ReactNode }) {
           }
         }
       } catch {
-        // Retain honest local state
+        // Retain local state
       } finally {
         if (active) setLoadingProjects(false);
       }
@@ -357,39 +391,7 @@ export function PulmaProvider({ children }: { children: ReactNode }) {
     } catch {
       // Cleared locally
     }
-    notify('Histórico limpo', 'Todos os registos locais foram removidos.');
-  }, [notify]);
-
-  const savePlatform = useCallback(
-    (platform: ExternalPlatformCapability) => {
-      setPlatforms((prev) => {
-        const exists = prev.some((p) => p.id === platform.id);
-        const next = exists ? prev.map((p) => (p.id === platform.id ? platform : p)) : [...prev, platform];
-        savePlatformRegistry(next);
-        return next;
-      });
-      notify('Plataforma guardada', `${platform.name} actualizada.`, 'success');
-    },
-    [notify],
-  );
-
-  const deletePlatform = useCallback(
-    (id: string) => {
-      setPlatforms((prev) => {
-        if (prev.length <= 1) return prev;
-        const next = prev.filter((p) => p.id !== id);
-        savePlatformRegistry(next);
-        return next;
-      });
-      notify('Plataforma removida', 'Registo actualizado.');
-    },
-    [notify],
-  );
-
-  const resetPlatforms = useCallback(() => {
-    setPlatforms(DEFAULT_PLATFORMS);
-    savePlatformRegistry(DEFAULT_PLATFORMS);
-    notify('Registo reposto', 'Plataformas padrão restauradas.', 'success');
+    notify('Histórico limpo', 'Todos os registos foram removidos.');
   }, [notify]);
 
   const value = useMemo<PulmaContextValue>(
@@ -400,6 +402,8 @@ export function PulmaProvider({ children }: { children: ReactNode }) {
       health,
       loadingProjects,
       welcomeSeen,
+      defaultFormat,
+      setDefaultFormat,
       markWelcomeSeen,
       resetWelcome,
       getProjectById,
@@ -409,15 +413,10 @@ export function PulmaProvider({ children }: { children: ReactNode }) {
       deleteProject,
       recordHistoryEvent,
       clearHistory,
-      savePlatform,
-      deletePlatform,
-      resetPlatforms,
       toasts,
       notify,
       dismissToast,
       refreshHealth,
-      platformModalOpen,
-      setPlatformModalOpen,
     }),
     [
       projects,
@@ -426,6 +425,8 @@ export function PulmaProvider({ children }: { children: ReactNode }) {
       health,
       loadingProjects,
       welcomeSeen,
+      defaultFormat,
+      setDefaultFormat,
       markWelcomeSeen,
       resetWelcome,
       getProjectById,
@@ -435,14 +436,10 @@ export function PulmaProvider({ children }: { children: ReactNode }) {
       deleteProject,
       recordHistoryEvent,
       clearHistory,
-      savePlatform,
-      deletePlatform,
-      resetPlatforms,
       toasts,
       notify,
       dismissToast,
       refreshHealth,
-      platformModalOpen,
     ],
   );
 

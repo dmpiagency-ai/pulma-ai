@@ -11,6 +11,6 @@ app.get('/{*splat}', (_req, res) => {
 });
 
 const port = Number(process.env.PORT || 3000);
-app.listen(port, () => {
-  console.log(`PULMA AI servidor activo em http://localhost:${port}`);
+app.listen(port, '0.0.0.0', () => {
+  console.log(`PULMA AI servidor activo em http://0.0.0.0:${port}`);
 });

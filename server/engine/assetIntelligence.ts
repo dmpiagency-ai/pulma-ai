@@ -9,10 +9,12 @@ import {
   type VerifiedAssetProfile,
 } from '../../src/schemas/assetIntelligenceSchema';
 import type { VisualReferenceItem } from '../../src/types/pulma';
-import { getGeminiRuntimeStatus } from './geminiRuntime';
-
-const GEMINI_API_URL =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+import {
+  collectMediaPartsFromReferences,
+  getGeminiRuntimeStatus,
+  invokeGeminiStructured,
+  throwIfLiveGeminiFailed,
+} from './geminiRuntime';
 
 export interface AssetExtractionInput {
   idea: string;
@@ -252,13 +254,20 @@ function classifySingleAssetDeterministic(
     return { category: 'SERVICE_IMAGE', confidence: 0.83 };
   }
 
-  // Product photo
+  // Product photo — require product/packaging cues, explicit Sujeito/Produto role,
+  // or a non-synthetic descriptive asset rather than defaulting every generic pasted image to PRODUCT_IMAGE.
+  const hasProductCue =
+    /\b(produto|garrafa|frasco|prato|comida|sumo|embalagem|packshot|caixa|sapato|sapatilha|t[eé]nis|frango|pizza|hamb[uú]rguer|caf[eé]|piripiri|perfume|creme|vestido|roupa|telem[oó]vel|rel[oó]gio|bolsa|mochila)\b/i.test(
+      hay,
+    );
+  const hasDescriptiveText = Boolean(ref.description?.trim() || ref.ocrTextHint?.trim());
+  const isSyntheticUploadName = isSyntheticAssetFilename(ref.name);
   if (
-    ref.role === 'product_reference' ||
     ref.role === 'Sujeito / Produto' ||
-    /\b(produto|garrafa|frasco|prato|comida|sumo|embalagem|packshot|caixa|sapato|frango|pizza|hamb[uú]rguer|caf[eé]|piripiri|perfume|creme|foto)\b/i.test(hay)
+    hasProductCue ||
+    (ref.role === 'product_reference' && hasDescriptiveText && !isSyntheticUploadName)
   ) {
-    return { category: 'PRODUCT_IMAGE', confidence: 0.89 };
+    return { category: 'PRODUCT_IMAGE', confidence: hasProductCue ? 0.89 : 0.8 };
   }
 
   return { category: 'OTHER_SUPPORTING_ASSET', confidence: 0.65 };
@@ -288,11 +297,34 @@ function cleanProductFromText(text: string): string | undefined {
   return undefined;
 }
 
+function isSyntheticAssetFilename(fileName: string): boolean {
+  const stem = fileName.replace(/\.[a-zA-Z0-9]+$/, '').trim();
+  if (!stem) return true;
+  if (
+    /^(?:imagem[-_ ]?colada|video[-_ ]?colado|material[-_ ]?carregado|image|photo|foto|video|blob|capture|screenshot|captura|whatsapp[-_ ]?image|img|dsc|pxl|mvimg|dcim|bk\d+)[-_ \d]*[a-f0-9]*$/i.test(
+      stem,
+    )
+  ) {
+    return true;
+  }
+  if (/^[a-z]{1,3}\d{4,}(?:[_-][a-z0-9]+)?$/i.test(stem)) {
+    return true;
+  }
+  if (/^[\d_-]+$/.test(stem)) {
+    return true;
+  }
+  return false;
+}
+
 function inferBrandHintFromFilename(fileName: string): string | undefined {
+  if (isSyntheticAssetFilename(fileName)) return undefined;
   const stem = fileName
     .replace(/\.[a-zA-Z0-9]+$/, '')
     .replace(/[_-]+/g, ' ')
-    .replace(/\b(logo|logotipo|img|foto|photo|final|v\d+|rascunho|talvez|maputo|cartaz|poster|produto|packshot|tabela|precos|antigo|novo|edit|export|\d{3,})\b/gi, '')
+    .replace(
+      /\b(logo|logotipo|img|foto|photo|imagem|colada|colado|video|screenshot|captura|whatsapp|final|v\d+|rascunho|talvez|maputo|cartaz|poster|produto|packshot|tabela|precos|antigo|novo|edit|export|\d{3,})\b/gi,
+      '',
+    )
     .replace(/\s+/g, ' ')
     .trim();
   if (stem.length >= 3 && stem.length <= 35 && /[a-zA-ZÀ-ÿ]{3,}/.test(stem)) {
@@ -322,86 +354,211 @@ function inferPackagingTraitsFromAsset(ref: VisualReferenceItem, category: Asset
   if (/caixa|box|pacote|saqueta/.test(hay)) traits.push('Embalagem estruturada — preservar arestas, selos e grafismo impresso.');
   if (/prato|comida|frango|refei[çc][aã]o|pizza|hamb[uú]rguer|batata/.test(hay)) traits.push('Alimento real fotografado — preservar textura, guarnição, ponto de cozedura e empratamento original.');
   if (/r[oó]tulo|label|etiqueta/.test(hay)) traits.push('Rótulo visível — preservar tipografia, cores e posicionamento exacto da etiqueta.');
-  if (traits.length === 0) {
+  const hasExplicitEvidence = Boolean(ref.description?.trim() || ref.ocrTextHint?.trim());
+  if (traits.length === 0 && hasExplicitEvidence) {
     traits.push('Preservar geometria, forma, cores próprias do produto, proporções e detalhes distintivos do activo de origem.');
   }
   return traits;
 }
 
 async function tryGeminiAssetExtraction(input: AssetExtractionInput): Promise<VerifiedAssetProfile | null> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || input.useLiveApi === false) return null;
-  const imageRefs = input.references.filter((r) => r.dataUrl?.startsWith('data:image/'));
-  if (imageRefs.length === 0) return null;
+  const runtime = getGeminiRuntimeStatus();
+  if (!runtime.configured || input.useLiveApi === false) return null;
 
-  try {
-    const parts: Array<Record<string, unknown>> = [
-      {
-        text: [
-          'És o Motor de Inteligência de Activos (OCR & Visão Factual) da PULMA AI.',
-          'REGRA ARQUITECTURAL CRÍTICA:',
-          '- Todos os anexos com usageMode="source_material" são MATERIAL DE ORIGEM FACTUAL.',
-          '- Extrai APENAS: categoria do activo, texto OCR visível, produto/serviço, marca explícita, preços (MT/MZN), preços promocionais, contactos/WhatsApp, moradas, copy comercial e características físicas de embalagem.',
-          '- NUNCA extraías estilo artístico, cores de fundo, layout de cartaz ou tipografia de activos com usageMode="source_material". Nesses casos `extractedStylePrinciples` DEVE ser [].',
-          '- Só preenche `extractedStylePrinciples` se usageMode="style_reference".',
-          '- Separa estritamente CONFIRMED FACTS (explicitamente visíveis), INFERRED INFORMATION (hipóteses nunca promovidas a facto) e MISSING INFORMATION.',
-          '- NUNCA inventes preços, telefones, moradas ou nomes de marca.',
-          'Responde EXCLUSIVAMENTE em JSON válido correspondendo ao esquema VerifiedAssetProfile.',
-          `Intenção / texto do utilizador: ${input.idea}`,
-          `Anexos:\n${input.references.map((r, i) => `${i + 1}. id=${r.id} file=${r.name} usageMode=${normalizeUsageMode(r)} desc=${r.description || ''} ocrHint=${r.ocrTextHint || ''}`).join('\n')}`,
-        ].join('\n\n'),
-      },
-    ];
+  const { mediaParts, unattachedBinaryAssetNames } = collectMediaPartsFromReferences(input.references);
+  if (mediaParts.length === 0) return null;
 
-    for (const ref of imageRefs.slice(0, 5)) {
-      const match = ref.dataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
-      if (match) {
-        parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
-      }
-    }
+  const systemInstruction = [
+    'És o Motor de Inteligência de Activos (OCR & Visão Factual) da PULMA AI.',
+    'REGRA ARQUITECTURAL CRÍTICA:',
+    '- Todos os anexos com usageMode="source_material" são MATERIAL DE ORIGEM FACTUAL.',
+    '- Extrai APENAS: categoria do activo, texto OCR visível, produto/serviço, marca explícita, preços (MT/MZN), preços promocionais, contactos/WhatsApp, moradas, copy comercial e características físicas de embalagem.',
+    '- NUNCA extraías estilo artístico, cores de fundo, layout de cartaz ou tipografia de activos com usageMode="source_material". Nesses casos `extractedStylePrinciples` DEVE ser [].',
+    '- Só preenche `extractedStylePrinciples` se usageMode="style_reference".',
+    '- Separa estritamente CONFIRMED FACTS (explicitamente visíveis), INFERRED INFORMATION (hipóteses nunca promovidas a facto) e MISSING INFORMATION.',
+    '- NUNCA inventes preços, telefones, moradas ou nomes de marca.',
+    'Responde EXCLUSIVAMENTE em JSON válido correspondendo ao esquema VerifiedAssetProfile.',
+  ].join('\n');
 
-    const resp = await fetch(`${GEMINI_API_URL}?key=${encodeURIComponent(apiKey)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
-      }),
-    });
-    if (!resp.ok) return null;
-    const data = (await resp.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!raw) return null;
+  const userPrompt = [
+    `Intenção / texto do utilizador: ${input.idea}`,
+    input.referenceUrl ? `URL de apoio: ${input.referenceUrl}` : '',
+    `Anexos:\n${input.references.map((r, i) => `${i + 1}. id=${r.id} file=${r.name} mediaKind=${r.mediaKind || 'image'} usageMode=${normalizeUsageMode(r)} desc=${r.description || ''} ocrHint=${r.ocrTextHint || ''}`).join('\n')}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
-    const parsedJson = JSON.parse(raw) as Record<string, unknown>;
-    // Enforce architectural guardrail even on live LLM output:
-    const assetsRaw = Array.isArray(parsedJson.assets) ? parsedJson.assets : [];
-    const safeAssets = assetsRaw.map((a) => {
-      const item = a as Record<string, unknown>;
-      const matchRef = input.references.find((r) => r.id === item.assetId);
-      const usageMode: AssetUsageMode = matchRef ? normalizeUsageMode(matchRef) : 'source_material';
-      const allowed = usageMode === 'style_reference';
-      return {
-        ...item,
-        usageMode,
-        styleExtractionAllowed: allowed,
-        extractedStylePrinciples: allowed && Array.isArray(item.extractedStylePrinciples) ? item.extractedStylePrinciples : [],
+  const result = await invokeGeminiStructured({
+    systemInstruction,
+    userPrompt,
+    mediaParts: mediaParts.slice(0, 6),
+    schema: VerifiedAssetProfileSchema,
+    postProcessJson: (parsedJson) => {
+      // Enforce architectural guardrail even on live LLM output:
+      const defaultAssetId = input.references[0]?.id || 'user-text';
+      const assetsRaw = Array.isArray(parsedJson.assets) ? parsedJson.assets : [];
+      const safeAssets = assetsRaw.map((a, idx) => {
+        const item = (a && typeof a === 'object' ? a : {}) as Record<string, unknown>;
+        const matchRef =
+          input.references.find((r) => r.id === item.assetId || r.name === item.fileName) ||
+          input.references[idx];
+        const usageMode: AssetUsageMode = matchRef ? normalizeUsageMode(matchRef) : 'source_material';
+        const allowed = usageMode === 'style_reference';
+        const strArr = (v: unknown): string[] =>
+          Array.isArray(v) ? v.map((x) => String(x || '').trim()).filter(Boolean) : [];
+        return {
+          ...item,
+          assetId: String(item.assetId || matchRef?.id || `asset-${idx + 1}`),
+          fileName: String(item.fileName || matchRef?.name || `asset-${idx + 1}`),
+          usageMode,
+          styleExtractionAllowed: allowed,
+          extractedOcrText: strArr(item.extractedOcrText),
+          detectedPrices: strArr(item.detectedPrices),
+          detectedPromotionalPrices: strArr(item.detectedPromotionalPrices),
+          detectedContacts: strArr(item.detectedContacts),
+          detectedAddresses: strArr(item.detectedAddresses),
+          detectedMarketingCopy: strArr(item.detectedMarketingCopy),
+          detectedPackagingTraits: strArr(item.detectedPackagingTraits),
+          extractedStylePrinciples: allowed ? strArr(item.extractedStylePrinciples) : [],
+        };
+      });
+
+      const sanitizeFactField = (raw: unknown) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+        const f = raw as Record<string, unknown>;
+        const value = String(f.value || '').trim();
+        if (!value) return undefined;
+        const confidenceNum = Number(f.confidence);
+        return {
+          value,
+          confidence: Number.isFinite(confidenceNum) ? Math.max(0, Math.min(1, confidenceNum)) : 0.85,
+          sourceAssetId: String(f.sourceAssetId || defaultAssetId).trim() || defaultAssetId,
+          evidence: String(f.evidence || 'Observado no anexo visual inspeccionado.').trim(),
+        };
       };
-    });
 
-    const validated = VerifiedAssetProfileSchema.safeParse({
-      ...parsedJson,
-      profileId: `asset-prof-${Date.now()}`,
-      generatedAt: new Date().toISOString(),
-      extractionEngine: 'gemini_vision_ocr',
-      assets: safeAssets,
-    });
-    return validated.success ? validated.data : null;
-  } catch {
-    return null;
+      const sanitizeFactList = (raw: unknown) =>
+        Array.isArray(raw)
+          ? raw.map(sanitizeFactField).filter((x): x is NonNullable<typeof x> => Boolean(x))
+          : [];
+
+      const cfRaw =
+        parsedJson.confirmedFacts &&
+        typeof parsedJson.confirmedFacts === 'object' &&
+        !Array.isArray(parsedJson.confirmedFacts)
+          ? (parsedJson.confirmedFacts as Record<string, unknown>)
+          : {};
+
+      const strArr = (v: unknown): string[] =>
+        Array.isArray(v) ? v.map((x) => String(x || '').trim()).filter(Boolean) : [];
+
+      const safeConfirmedFacts = {
+        product: sanitizeFactField(cfRaw.product),
+        service: sanitizeFactField(cfRaw.service),
+        brandName: sanitizeFactField(cfRaw.brandName),
+        hasOriginalLogo: Boolean(cfRaw.hasOriginalLogo),
+        logoAssetId: typeof cfRaw.logoAssetId === 'string' && cfRaw.logoAssetId.trim() ? cfRaw.logoAssetId.trim() : undefined,
+        regularPrice: sanitizeFactField(cfRaw.regularPrice),
+        promotionalPrice: sanitizeFactField(cfRaw.promotionalPrice),
+        allPriceItems: sanitizeFactList(cfRaw.allPriceItems),
+        contacts: sanitizeFactList(cfRaw.contacts),
+        addresses: sanitizeFactList(cfRaw.addresses),
+        marketingCopy: sanitizeFactList(cfRaw.marketingCopy),
+        productCharacteristics: strArr(cfRaw.productCharacteristics),
+        visiblePackaging: strArr(cfRaw.visiblePackaging),
+        existingPromptText:
+          typeof cfRaw.existingPromptText === 'string' && cfRaw.existingPromptText.trim()
+            ? cfRaw.existingPromptText.trim()
+            : undefined,
+      };
+
+      const safeInferred = Array.isArray(parsedJson.inferredInformation)
+        ? parsedJson.inferredInformation
+            .filter((x) => x && typeof x === 'object' && !Array.isArray(x))
+            .map((x) => {
+              const item = x as Record<string, unknown>;
+              const field = String(item.field || '').trim();
+              const possibleValue = String(item.possibleValue || '').trim();
+              if (!field || !possibleValue) return null;
+              const conf = Number(item.confidence);
+              return {
+                field,
+                possibleValue,
+                confidence: Number.isFinite(conf) ? Math.max(0, Math.min(1, conf)) : 0.6,
+                rationale: String(item.rationale || 'Inferência visual observada.').trim(),
+                sourceAssetId:
+                  typeof item.sourceAssetId === 'string' && item.sourceAssetId.trim()
+                    ? item.sourceAssetId.trim()
+                    : undefined,
+              };
+            })
+            .filter(Boolean)
+        : [];
+
+      const safeMissing = Array.isArray(parsedJson.missingInformation)
+        ? parsedJson.missingInformation
+            .filter((x) => x && typeof x === 'object' && !Array.isArray(x))
+            .map((x) => {
+              const item = x as Record<string, unknown>;
+              const field = String(item.field || '').trim();
+              const placeholderToken = String(item.placeholderToken || '').trim();
+              if (!field || !placeholderToken) return null;
+              return {
+                field,
+                importance: item.importance === 'essential' ? 'essential' : 'optional',
+                placeholderToken,
+                shortQuestionPtMz:
+                  typeof item.shortQuestionPtMz === 'string' && item.shortQuestionPtMz.trim()
+                    ? item.shortQuestionPtMz.trim()
+                    : undefined,
+              };
+            })
+            .filter(Boolean)
+        : [];
+
+      const compactRaw =
+        parsedJson.compactConfirmation &&
+        typeof parsedJson.compactConfirmation === 'object' &&
+        !Array.isArray(parsedJson.compactConfirmation)
+          ? (parsedJson.compactConfirmation as Record<string, unknown>)
+          : {};
+
+      return {
+        ...parsedJson,
+        profileId: `asset-prof-${Date.now()}`,
+        generatedAt: new Date().toISOString(),
+        extractionEngine: 'gemini_vision_ocr',
+        providerStatus: 'gemini_multimodal',
+        uninspectedAssetNames: unattachedBinaryAssetNames,
+        assets: safeAssets,
+        confirmedFacts: safeConfirmedFacts,
+        inferredInformation: safeInferred,
+        missingInformation: safeMissing,
+        compactConfirmation: {
+          product: String(compactRaw.product ?? safeConfirmedFacts.product?.value ?? ''),
+          brand: String(compactRaw.brand ?? safeConfirmedFacts.brandName?.value ?? ''),
+          price: String(
+            compactRaw.price ??
+              safeConfirmedFacts.promotionalPrice?.value ??
+              safeConfirmedFacts.regularPrice?.value ??
+              '',
+          ),
+          contact: String(compactRaw.contact ?? safeConfirmedFacts.contacts[0]?.value ?? ''),
+          promotionalInfo: String(compactRaw.promotionalInfo ?? ''),
+        },
+        essentialQuestionPtMz:
+          typeof parsedJson.essentialQuestionPtMz === 'string' && parsedJson.essentialQuestionPtMz.trim()
+            ? parsedJson.essentialQuestionPtMz.trim()
+            : null,
+      };
+    },
+  });
+
+  if (!result.ok) {
+    throwIfLiveGeminiFailed(result);
   }
+
+  return result.data;
 }
 
 export async function extractVerifiedAssetProfile(

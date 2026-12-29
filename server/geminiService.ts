@@ -1,5 +1,11 @@
+import { z } from 'zod';
 import { parseShortcutCommands } from '../src/data/shortcutPacks/presetsAndIndex';
 import { runCreativeShortcutEngine } from './engine/creativeShortcutEngine';
+import {
+  getGeminiRuntimeStatus,
+  invokeGeminiStructured,
+  throwIfLiveGeminiFailed,
+} from './engine/geminiRuntime';
 import type { CreativeIntensity } from '../src/schemas/shortcutPackSchema';
 import type { PulmaProject } from '../src/types/pulma';
 
@@ -10,9 +16,18 @@ import type { PulmaProject } from '../src/types/pulma';
  * (`server/engine/executionPipeline.ts` + installed `.agents/skills/`).
  */
 
+const AssistantRefinementSchema = z.object({
+  reply: z.string().min(1),
+  appliedChanges: z.array(z.string().min(1)).min(1),
+  updatedCreativeBrief: z.string().optional(),
+  updatedArtDirectionSummary: z.string().optional(),
+  addedProductionNotes: z.array(z.string().min(1)).optional(),
+});
+
 export async function refineProjectWithAssistant(input: {
   project: PulmaProject;
   instruction: string;
+  useLiveApi?: boolean;
 }): Promise<{
   reply: string;
   appliedChanges: string[];
@@ -26,10 +41,13 @@ export async function refineProjectWithAssistant(input: {
 
   if (/google flow|veo/i.test(lower)) {
     patch.platformId = 'google-flow-veo';
-    appliedChanges.push('Destino adaptado para Google Flow.');
-  } else if (/kling/i.test(lower)) {
-    patch.platformId = 'kling-ai';
-    appliedChanges.push('Destino adaptado para Kling.');
+    appliedChanges.push('Destino adaptado para Google Flow — Veo.');
+  } else if (/chatgpt|gpt[- ]?image/i.test(lower)) {
+    patch.platformId = 'gpt-image';
+    appliedChanges.push('Destino adaptado para ChatGPT Images.');
+  } else if (/nano banana|gemini/i.test(lower)) {
+    patch.platformId = 'nano-banana';
+    appliedChanges.push('Destino adaptado para Gemini — Nano Banana.');
   }
 
   const parsedShortcuts = parseShortcutCommands(instruction);
@@ -49,10 +67,11 @@ export async function refineProjectWithAssistant(input: {
       idea: `${project.intention} ${instruction}`,
       commands: parsedShortcuts.commands,
       creativeIntensity: mappedIntensity,
-      targetAdapterId: project.platformId,
+      targetAdapterId: patch.platformId || project.platformId,
       format: project.format,
       assetProfile: project.assetProfile,
       references: project.references,
+      useLiveApi: input.useLiveApi,
     });
     if (scRun.valid && scRun.deliverable) {
       patch.activeShortcuts = scRun.deliverable.activeCommands;
@@ -64,6 +83,55 @@ export async function refineProjectWithAssistant(input: {
         `Atalho(s) compilados via motor de 8 etapas: ${scRun.deliverable.activeCommands.join(' ')}.`,
       );
     }
+  }
+
+  const runtime = getGeminiRuntimeStatus();
+  if (appliedChanges.length === 0 && runtime.configured && input.useLiveApi !== false) {
+    const liveRes = await invokeGeminiStructured({
+      systemInstruction: [
+        'És o assistente de direcção criativa da PULMA AI (em Português de Moçambique, pt-MZ).',
+        'Refina o projecto existente respeitando estritamente os factos confirmados (nunca inventes preços, contactos, moradas ou nomes de marca) e mantendo o isolamento entre material de origem e direcção criativa.',
+        'Devolve EXCLUSIVAMENTE JSON válido correspondendo ao esquema { reply, appliedChanges, updatedCreativeBrief?, updatedArtDirectionSummary?, addedProductionNotes? }.',
+      ].join('\n'),
+      userPrompt: [
+        `Projecto: ${project.name} (formato=${project.format}, destino=${project.platformId}, competência=${project.routedCapability || 'commercial-ad-design'})`,
+        `Briefing actual: ${project.creativeBrief || '—'}`,
+        `Resumo direcção de arte actual: ${project.artDirectionSummary || '—'}`,
+        `Instrução de refinamento do utilizador: ${instruction}`,
+      ].join('\n\n'),
+      schema: AssistantRefinementSchema,
+    });
+
+    if (!liveRes.ok) {
+      throwIfLiveGeminiFailed(liveRes);
+    }
+
+    appliedChanges.push(...liveRes.data.appliedChanges);
+    if (liveRes.data.updatedCreativeBrief?.trim()) {
+      patch.creativeBrief = liveRes.data.updatedCreativeBrief.trim();
+    }
+    if (liveRes.data.updatedArtDirectionSummary?.trim()) {
+      patch.artDirectionSummary = liveRes.data.updatedArtDirectionSummary.trim();
+    }
+    if (liveRes.data.addedProductionNotes?.length) {
+      patch.productionNotes = [...project.productionNotes, ...liveRes.data.addedProductionNotes];
+    }
+
+    patch.executionMode = 'gemini_live_multimodal';
+    patch.assistantHistory = [
+      ...(project.assistantHistory || []),
+      { id: `usr-${Date.now()}`, role: 'user', text: instruction, timestamp: nowIso },
+      {
+        id: `ast-${Date.now() + 1}`,
+        role: 'assistant',
+        text: liveRes.data.reply,
+        appliedChanges,
+        timestamp: nowIso,
+      },
+    ];
+    patch.updatedAt = nowIso;
+
+    return { reply: liveRes.data.reply, appliedChanges, patch };
   }
 
   if (appliedChanges.length === 0) {

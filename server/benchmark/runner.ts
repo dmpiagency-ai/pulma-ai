@@ -97,9 +97,15 @@ export async function runSingleBenchmarkScenario(
   }
 
   const veoSample = d.modelSpecificInstructions['google-flow-veo']?.videoPrompts[0]?.compiledPrompt ?? '';
-  const klingSample = d.modelSpecificInstructions['kling-ai']?.videoPrompts[0]?.compiledPrompt ?? '';
   const nbSample = d.modelSpecificInstructions['nano-banana']?.imagePrompts[0]?.compiledPrompt ?? '';
-  const adaptersDiffer = veoSample !== klingSample && veoSample !== nbSample && klingSample !== nbSample;
+  const gptSample = d.modelSpecificInstructions['gpt-image']?.imagePrompts[0]?.compiledPrompt ?? '';
+  const adaptersDiffer =
+    Boolean(veoSample) &&
+    Boolean(nbSample) &&
+    Boolean(gptSample) &&
+    veoSample !== nbSample &&
+    veoSample !== gptSample &&
+    nbSample !== gptSample;
   if (!adaptersDiffer) {
     missingRequirements.push('Adaptadores de modelo produziram prompts demasiado idênticos.');
   }

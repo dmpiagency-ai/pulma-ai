@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: dark;
   --bg-primary: #0D0E10;
   --bg-secondary: #151619;
   --bg-surface: #1C1E22;
@@ -113,16 +114,90 @@ body,
   }
 }
 
+@keyframes pulmaOrbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pulmaShimmerSlide {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+@keyframes pulmaFloatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
 .animate-fade-up {
-  animation: pulmaFadeUp 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pulmaFadeUp 0.36s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-pulse-ember {
   animation: pulmaPulseEmber 1.9s infinite;
 }
 
+.pulma-orbit-ring {
+  animation: pulmaOrbit 1.35s linear infinite;
+}
+
+.pulma-shimmer-bar {
+  animation: pulmaShimmerSlide 1.55s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.pulma-float-slow {
+  animation: pulmaFloatSlow 4.2s ease-in-out infinite;
+}
+
+/* Native tactile press feedback on mobile & desktop */
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.tap-press {
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 160ms ease, border-color 160ms ease;
+}
+.tap-press:active {
+  transform: scale(0.965);
+}
+
+.tap-card {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease;
+}
+.tap-card:active {
+  transform: scale(0.985);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .animate-pulse-ember,
+  .pulma-orbit-ring,
+  .pulma-shimmer-bar,
+  .pulma-float-slow {
+    animation: none !important;
+  }
+  .tap-press:active,
+  .tap-card:active {
+    transform: none !important;
+  }
+}
+
 .safe-bottom {
-  padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.55rem, env(safe-area-inset-bottom));
 }
 
 .safe-pb-nav {

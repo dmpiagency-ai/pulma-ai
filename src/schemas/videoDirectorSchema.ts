@@ -297,7 +297,7 @@ export const VideoDirectorDeliverableSchema = z.object({
     projectName: z.string().min(1),
     objective: z.string().min(1),
     intention: z.string().min(1),
-    format: z.enum(['9:16', '4:5', '1:1', '16:9']),
+    format: z.enum(['1:1', '4:5', '9:16', '3:4', '16:9', '4:3', '3:2', '2:3', '21:9']),
     totalDurationSec: z.number().min(2),
     sceneCount: z.number().int().positive(),
     primaryPlatformId: z.string().min(1),

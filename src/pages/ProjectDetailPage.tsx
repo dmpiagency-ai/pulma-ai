@@ -17,7 +17,7 @@ export function ProjectDetailPage() {
       <div className="mx-auto max-w-2xl px-4 py-16 text-center">
         <h2 className="text-lg font-extrabold text-[#F6F6F4]">Projecto não encontrado</h2>
         <p className="mt-1.5 text-xs text-[#A4A7AD]">
-          Este projecto pode ter sido eliminado ou não existe nesta instância.
+          Este projecto já não está disponível.
         </p>
         <Link
           to="/projectos"
@@ -56,7 +56,7 @@ export function ProjectDetailPage() {
             : {}),
         }),
       });
-      if (!resp.ok) throw new Error('Falha ao recompilar');
+      if (!resp.ok) throw new Error('update_failed');
       const data = await resp.json();
       const updated: PulmaProject = {
         ...project,
@@ -64,9 +64,9 @@ export function ProjectDetailPage() {
         updatedAt: new Date().toISOString(),
       };
       await upsertProject(updated);
-      notify('Prompt actualizado', 'Novos dados factuais aplicados.', 'success');
+      notify('Actualizado', 'Os novos detalhes foram aplicados.', 'success');
     } catch {
-      notify('Erro ao actualizar', 'Verifica o servidor e tenta novamente.', 'warning');
+      notify('Erro ao actualizar', 'Não foi possível actualizar agora. Tenta novamente.', 'warning');
     } finally {
       setRecompiling(false);
     }

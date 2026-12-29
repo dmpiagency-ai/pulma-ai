@@ -20,9 +20,12 @@ import type { VerifiedAssetProfile } from '../../src/schemas/assetIntelligenceSc
 import type { AspectRatioOption, VisualReferenceItem } from '../../src/types/pulma';
 import { loadSelectiveVreSkillPack } from './knowledge/vreSkillLoader';
 import { getModelAdapter } from './adapters/modelAdapterRegistry';
-
-const GEMINI_API_URL =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+import {
+  collectMediaPartsFromReferences,
+  getGeminiRuntimeStatus,
+  invokeGeminiStructured,
+  throwIfLiveGeminiFailed,
+} from './geminiRuntime';
 
 export interface VisualReverseEngineeringInput {
   projectId?: string;
@@ -100,7 +103,7 @@ function buildDeterministicAnalysis(input: VisualReverseEngineeringInput): VreAn
   const lines = extractLinesFromText(rawSourceText);
 
   // Detect aspect ratio from text or input (never guess unrequested dimensions)
-  const ratioMatch = rawSourceText.match(/\b(3:4|4:5|9:16|1:1|16:9)\b/);
+  const ratioMatch = rawSourceText.match(/\b(1:1|4:5|9:16|3:4|16:9|4:3|3:2|2:3|21:9)\b/);
   const aspectRatio = ratioMatch?.[1] || input.format || primaryRef?.aspectLabel || '4:5';
 
   // Detect visual medium & category honestly (never force photorealism on collage/illustration)
@@ -230,7 +233,9 @@ function buildDeterministicAnalysis(input: VisualReverseEngineeringInput): VreAn
     } else {
       productBlocks.push({
         name: confirmedProduct || 'Primary visual subject',
-        category_and_silhouette: input.instruction.slice(0, 140),
+        category_and_silhouette:
+          input.instruction.trim().slice(0, 140) ||
+          'Primary visual subject observed in the attached reference',
         geometry_and_proportions: 'Preserve clear geometric silhouette, proportions, and orientation.',
         materials_and_finish: 'Realistic physical material response with distinct roughness and specular highlights.',
         components_and_hardware: 'Keep components structurally coherent and manufacturable.',
@@ -247,17 +252,19 @@ function buildDeterministicAnalysis(input: VisualReverseEngineeringInput): VreAn
       ? confirmedPrice
         ? `${confirmedProduct} — ${confirmedPrice}`
         : confirmedProduct
-      : '[INSERIR HEADLINE]';
-    textSpecs.push({
-      block_role: 'headline',
-      text: adaptHeadline,
-      line_breaks: adaptHeadline.split(' — '),
-      placement: 'Preserve headline zone hierarchy from the style reference while keeping clean margins.',
-      alignment: 'aligned to preserved grid',
-      typography: 'Heavy display hierarchy matching the style reference typographic character.',
-      color: 'High-contrast text over preserved canvas polarity.',
-      legibility: 'readable',
-    });
+      : '';
+    if (adaptHeadline) {
+      textSpecs.push({
+        block_role: 'headline',
+        text: adaptHeadline,
+        line_breaks: adaptHeadline.split(' — '),
+        placement: 'Preserve headline zone hierarchy from the style reference while keeping clean margins.',
+        alignment: 'aligned to preserved grid',
+        typography: 'Heavy display hierarchy matching the style reference typographic character.',
+        color: 'High-contrast text over preserved canvas polarity.',
+        legibility: 'readable',
+      });
+    }
     if (confirmedPrice) {
       textSpecs.push({
         block_role: 'price',
@@ -454,9 +461,9 @@ function buildDeterministicAnalysis(input: VisualReverseEngineeringInput): VreAn
               : 'Lighting polarity, negative-space pockets, depth layering, and typographic hierarchy.',
           ],
           replace: [
-            `Hero product replaced with "${confirmedProduct || '[INSERIR NOVO PRODUTO]'}".`,
-            confirmedBrand ? `Brand identity replaced with "${confirmedBrand}".` : 'Old brand name removed/replaced with editable logo zone.',
-            confirmedPrice ? `Price/offer replaced with exact confirmed "${confirmedPrice}".` : 'Old pricing replaced with [INSERIR PREÇO EM MT] or omitted.',
+            confirmedProduct ? `Hero subject replaced with "${confirmedProduct}".` : 'Hero subject adapted to the user brief.',
+            confirmedBrand ? `Brand identity replaced with "${confirmedBrand}".` : 'Old brand name removed.',
+            confirmedPrice ? `Price/offer replaced with exact confirmed "${confirmedPrice}".` : 'Old pricing removed.',
             confirmedContact ? `Contact replaced with exact "${confirmedContact}".` : 'Old contact info removed.',
           ],
           add: [
@@ -533,82 +540,59 @@ function buildDeterministicAnalysis(input: VisualReverseEngineeringInput): VreAn
 }
 
 /**
- * Calls live Gemini 2.5 Flash multimodal API with the selectively loaded
- * `.agents/skills/engenharia-reversa-visual/` methodology injected as
- * `system_instruction`. Falls back to `null` when key is absent or request fails.
+ * Calls the unified server-side Gemini runtime (Interactions API via @google/genai)
+ * with the selectively loaded `.agents/skills/engenharia-reversa-visual/` methodology
+ * injected as `system_instruction`. Returns `null` ONLY when Gemini is not configured
+ * or `useLiveApi === false`. Propagates explicit `GeminiRuntimeError` on live API failures.
  */
 async function tryGeminiVreAnalysis(
   input: VisualReverseEngineeringInput,
   skillSystemInstruction: string,
 ): Promise<VreAnalysisOutput | null> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || input.useLiveApi === false) return null;
+  const runtime = getGeminiRuntimeStatus();
+  if (!runtime.configured || input.useLiveApi === false) return null;
 
-  const imageRefs = (input.references || []).filter((r) => r.dataUrl?.startsWith('data:image/'));
-  if (imageRefs.length === 0 && input.mode !== 'PROMPT_ONLY') return null;
+  const { mediaParts } = collectMediaPartsFromReferences(input.references || []);
+  if (mediaParts.length === 0 && input.mode !== 'PROMPT_ONLY') return null;
 
-  try {
-    const adaptContext =
-      input.mode === 'ADAPT' && input.assetProfile
-        ? [
-            'DADOS FACTUAIS CONFIRMADOS PARA SUBSTITUIR (NUNCA INVENTAR):',
-            `- Produto: ${input.assetProfile.confirmedFacts.product?.value || '[INSERIR PRODUTO]'}`,
-            `- Marca: ${input.assetProfile.confirmedFacts.brandName?.value || '[INSERIR MARCA]'}`,
-            `- Preço: ${input.assetProfile.confirmedFacts.promotionalPrice?.value || input.assetProfile.confirmedFacts.regularPrice?.value || '[NÃO FORNECIDO]'}`,
-            `- Contacto: ${input.assetProfile.confirmedFacts.contacts[0]?.value || '[NÃO FORNECIDO]'}`,
-          ].join('\n')
-        : '';
+  const adaptContext =
+    input.mode === 'ADAPT' && input.assetProfile
+      ? [
+          'DADOS FACTUAIS CONFIRMADOS PARA SUBSTITUIR (NUNCA INVENTAR):',
+          `- Produto: ${input.assetProfile.confirmedFacts.product?.value || '[INSERIR PRODUTO]'}`,
+          `- Marca: ${input.assetProfile.confirmedFacts.brandName?.value || '[INSERIR MARCA]'}`,
+          `- Preço: ${input.assetProfile.confirmedFacts.promotionalPrice?.value || input.assetProfile.confirmedFacts.regularPrice?.value || '[NÃO FORNECIDO]'}`,
+          `- Contacto: ${input.assetProfile.confirmedFacts.contacts[0]?.value || '[NÃO FORNECIDO]'}`,
+        ].join('\n')
+      : '';
 
-    const parts: Array<Record<string, unknown>> = [
-      {
-        text: [
-          `Executa a análise estruturada de 14 fases em modo ${input.mode}.`,
-          `Pedido do utilizador: ${input.instruction}`,
-          input.format ? `Proporção alvo sugerida: ${input.format}` : '',
-          adaptContext,
-          'Responde EXCLUSIVAMENTE em JSON válido respeitando o esquema analysis-output (mode, image_profile, visual_inventory, composition_map, subject_specs, physical_interactions, text_specs, art_direction, psychology, priority_matrix, adapt_plan).',
-          'Regra: nunca inventes texto ilegível, EXIF exacto, marcas ocultas ou atributos sensíveis.',
-        ]
-          .filter(Boolean)
-          .join('\n\n'),
-      },
-    ];
+  const userPrompt = [
+    `Executa a análise estruturada de 14 fases em modo ${input.mode}.`,
+    `Pedido do utilizador: ${input.instruction}`,
+    input.format ? `Proporção alvo sugerida: ${input.format}` : '',
+    adaptContext,
+    'Responde EXCLUSIVAMENTE em JSON válido respeitando o esquema analysis-output (mode, image_profile, visual_inventory, composition_map, subject_specs, physical_interactions, text_specs, art_direction, psychology, priority_matrix, adapt_plan).',
+    'Regra: nunca inventes texto ilegível, EXIF exacto, marcas ocultas ou atributos sensíveis.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
-    for (const ref of imageRefs.slice(0, 4)) {
-      const m = ref.dataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
-      if (m) {
-        parts.push({
-          text: `Imagem [${ref.usageMode === 'style_reference' ? 'STYLE_REFERENCE' : 'SOURCE_MATERIAL'}] ficheiro=${ref.name}: ${ref.description || ''}`,
-        });
-        parts.push({ inlineData: { mimeType: m[1], data: m[2] } });
-      }
-    }
-
-    const resp = await fetch(`${GEMINI_API_URL}?key=${encodeURIComponent(apiKey)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: skillSystemInstruction }] },
-        contents: [{ role: 'user', parts }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
-      }),
-    });
-    if (!resp.ok) return null;
-
-    const json = (await resp.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const raw = json.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!raw) return null;
-
-    const parsed = VreAnalysisOutputSchema.safeParse({
-      ...JSON.parse(raw),
+  const result = await invokeGeminiStructured({
+    systemInstruction: skillSystemInstruction,
+    userPrompt,
+    mediaParts: mediaParts.slice(0, 4),
+    schema: VreAnalysisOutputSchema,
+    postProcessJson: (parsed) => ({
+      ...parsed,
       mode: input.mode,
-    });
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
+    }),
+  });
+
+  if (!result.ok) {
+    throwIfLiveGeminiFailed(result);
   }
+
+  return result.data;
 }
 
 function buildFidelityLocks(analysis: VreAnalysisOutput): VreFidelityLock[] {
@@ -902,44 +886,9 @@ function adaptVrePromptToGenerator(params: {
     };
   }
 
-  // Autonomous prompt adaptations preserving full visual, spatial, and anatomical detail
-  if (adapter.adapterId === 'midjourney-v7') {
-    const compactBody = params.autonomousPrompt
-      .replace(/\n+/g, ' ')
-      .replace(/NEGATIVE CONSTRAINTS:[^]+?FINAL OUTPUT:/i, 'FINAL OUTPUT:')
-      .replace(/[A-Z ]{4,}:\s*/g, '')
-      .trim();
-    const shortNeg = params.negatives
-      .map((n) => n.replace(/^no\s+/i, '').trim())
-      .slice(0, 12)
-      .join(', ');
-    return {
-      targetAdapterId: adapter.adapterId,
-      targetAdapterName: adapter.displayName,
-      adapterFamily: 'midjourney_params',
-      deliveredPrompt: `${compactBody} --ar ${ratio} --no ${shortNeg}`,
-      negativeChannel: shortNeg,
-      exactTextLockMarkdown,
-    };
-  }
-
-  if (adapter.adapterId === 'flux-pro') {
-    const positiveOnly = params.autonomousPrompt
-      .replace(/NEGATIVE CONSTRAINTS:\n[\s\S]*?(?=\n\nFINAL OUTPUT:)/i, '')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
-    return {
-      targetAdapterId: adapter.adapterId,
-      targetAdapterName: adapter.displayName,
-      adapterFamily: 'sdxl_flux_split',
-      deliveredPrompt: positiveOnly,
-      negativeChannel: negChannel,
-      exactTextLockMarkdown,
-    };
-  }
-
+  // Autonomous prompt adaptations strictly for the 3 active official destinations
   if (adapter.adapterId === 'nano-banana') {
-    const nbHeader = `Nano Banana Autonomous Briefing (${ratio}) — Subject, Spatial Hierarchy, Physical Action, Exact Typography, Materials & Lighting:`;
+    const nbHeader = `Gemini — Nano Banana Briefing (${ratio}) — Subject, Spatial Hierarchy, Physical Action, Typography, Materials & Lighting:`;
     return {
       targetAdapterId: adapter.adapterId,
       targetAdapterName: adapter.displayName,
@@ -950,7 +899,7 @@ function adaptVrePromptToGenerator(params: {
     };
   }
 
-  // Universal natural briefing for GPT Image, Meta AI, Google Flow, Seedance, Kling (no invented CLI flags)
+  // Natural spatial briefing for ChatGPT Images and Google Flow — Veo
   return {
     targetAdapterId: adapter.adapterId,
     targetAdapterName: adapter.displayName,

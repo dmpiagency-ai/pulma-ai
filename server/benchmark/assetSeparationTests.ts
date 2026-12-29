@@ -350,16 +350,10 @@ async function main() {
       assert.equal(d.assetProfile.confirmedFacts.contacts.length, 0);
       assert.equal(d.assetProfile.confirmedFacts.allPriceItems.length, 0);
 
-      // Verify all 6 required external model adapters compile distinct, valid outputs
-      const requiredIds = [
-        'google-flow-veo',
-        'seedance',
-        'kling-ai',
-        'nano-banana',
-        'gpt-image',
-        'meta-ai',
-      ];
+      // Verify strictly the 3 active official destinations compile distinct, valid outputs
+      const requiredIds = ['nano-banana', 'gpt-image', 'google-flow-veo'] as const;
       const allAdapters = listModelAdapters().map((a) => a.adapterId);
+      assert.equal(allAdapters.length, 3, `Expected exactly 3 active adapters, got ${allAdapters.join(', ')}`);
       for (const reqId of requiredIds) {
         assert.ok(allAdapters.includes(reqId), `Missing required adapter: ${reqId}`);
         const compiled = compilePromptWithModelAdapter({
@@ -372,7 +366,48 @@ async function main() {
         assert.ok(compiled.promptText.length > 80, `Adapter ${reqId} produced empty/short prompt`);
       }
 
-      return `Task="${d.upgradedFromExistingPrompt!.detectedOriginalTask}" | Fraquezas=${d.upgradedFromExistingPrompt!.diagnosedWeaknesses.length} | Termos vagos removidos | 6/6 adaptadores validados`;
+      return `Task="${d.upgradedFromExistingPrompt!.detectedOriginalTask}" | Fraquezas=${d.upgradedFromExistingPrompt!.diagnosedWeaknesses.length} | Termos vagos removidos | 3/3 destinos oficiais validados`;
+    },
+  );
+
+  // TEST G: Non-product / uninspected image emits zero generic bottle/product filler or unrequested placeholders
+  await runCase(
+    'TEST G',
+    'Pedido editorial não-produto com anexo não inspeccionado -> zero "supplied hero product", zero garrafa falsa e zero [INSERIR ...]',
+    async () => {
+      const res = await runPulmaExecutionPipeline({
+        projectId: 'test-g',
+        projectName: 'Metas 2027',
+        specialistId: 'image-prompt',
+        objective: 'Editorial',
+        idea: 'Ilustração editorial inspiradora para 2027: Novas Metas, Novas Conquistas, estética limpa contemporânea.',
+        format: '4:5',
+        platformId: 'nano-banana',
+        useLiveApi: false,
+        references: [
+          makeAsset({
+            id: 'g-ref',
+            name: '2027_ Novas Metas, Novas Conquistas.png',
+            description: '',
+            extractedColors: [],
+            usageMode: 'source_material',
+          }),
+        ],
+      });
+
+      assert.equal(res.valid, true, `Pipeline invalid: ${res.validationErrors?.join('; ')}`);
+      const d = res.deliverable!;
+      const prompt = d.compiledPrompt.promptText;
+      assert.equal(/the supplied hero product/i.test(prompt), false, 'Generic "the supplied hero product" leaked');
+      assert.equal(/o produto\/serviço principal do utilizador/i.test(prompt), false, 'Generic PT-MZ filler leaked');
+      assert.equal(/bottle|packshot/i.test(prompt), false, 'Unrequested bottle/packshot assumption leaked');
+      assert.equal(/\[INSERIR\s+/i.test(prompt), false, 'Unrequested [INSERIR ...] placeholder leaked into prompt');
+      assert.equal(d.layoutBlueprint.requiresLayoutBlueprint, false, 'Pure editorial visual should not force ad layout blueprint');
+      assert.equal(d.layoutBlueprint.exactCopy.headline, '');
+      assert.equal(d.layoutBlueprint.exactCopy.priceDisplay, '');
+      assert.equal(d.layoutBlueprint.exactCopy.contactLine, '');
+
+      return 'Zero frases genéricas, zero garrafa/packshot falso, zero placeholders [INSERIR ...] e requiresLayoutBlueprint=false';
     },
   );
 

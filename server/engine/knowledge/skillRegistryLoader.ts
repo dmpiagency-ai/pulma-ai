@@ -1,13 +1,30 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getVreSkillRuntimeStatus } from './vreSkillLoader';
+import {
+  getVreSkillRuntimeStatus,
+  loadVreExampleRaw,
+  selectRelevantVreExamples,
+} from './vreSkillLoader';
 import {
   ALL_SHORTCUTS,
   SHORTCUT_PACK_CATEGORIES,
 } from '../../../src/data/shortcutPacks/presetsAndIndex';
 
+import type { GeminiMediaPart } from '../geminiRuntime';
+
 const SKILL_FILE_CACHE = new Map<string, string>();
+const SKILL_IMAGE_CACHE = new Map<string, GeminiMediaPart>();
+
+const ARCHETYPE_REFERENCE_IMAGE_MAP: Record<string, string> = {
+  'price-led-food-promo': 'ref-01-food-promo-print-flyer.webp',
+  'product-in-action-lifestyle': 'ref-02-food-lifestyle-campaign.webp',
+  'bold-brand-packshot-campaign': 'ref-03-bold-beverage-campaign.webp',
+  'editorial-cutout-collage': 'ref-04-fashion-editorial-collage.webp',
+  'oversized-type-foreground-hero': 'ref-05-footwear-editorial-ad.webp',
+  'minimal-product-feature-callouts': 'ref-06-minimal-product-feature-ad.webp',
+  'retail-service-trust-catalog': 'ref-07-supermarket-service-ad.webp',
+};
 
 function resolveSkillDir(skillFolder: string): string | null {
   const candidates = [
@@ -73,6 +90,139 @@ export function loadCommercialAdSkillPack(): LoadedCommercialAdSkillPack {
     systemInstruction,
     filesLoaded,
     totalCharsLoaded: systemInstruction.length,
+  };
+}
+
+/**
+ * Loads the real `.webp` visual layout reference image bundled inside
+ * `.agents/skills/pulma-commercial-ad-design/references/images/` for a matched archetype.
+ * Used strictly as a structural/typographic layout benchmark (never copying its brand or product).
+ */
+export function loadCommercialArchetypeReferenceImage(archetypeId: string): {
+  fileName: string;
+  relativeSkillPath: string;
+  mediaPart: GeminiMediaPart;
+} | null {
+  const fileName = ARCHETYPE_REFERENCE_IMAGE_MAP[archetypeId];
+  if (!fileName) return null;
+  const root = resolveSkillDir('pulma-commercial-ad-design');
+  if (!root) return null;
+  const fullPath = path.join(root, 'references', 'images', fileName);
+  const cached = SKILL_IMAGE_CACHE.get(fullPath);
+  if (cached) {
+    return {
+      fileName,
+      relativeSkillPath: `pulma-commercial-ad-design/references/images/${fileName}`,
+      mediaPart: cached,
+    };
+  }
+  try {
+    if (!fs.existsSync(fullPath)) return null;
+    const rawBuf = fs.readFileSync(fullPath);
+    const mediaPart: GeminiMediaPart = {
+      mediaKind: 'image',
+      mimeType: 'image/webp',
+      base64Data: rawBuf.toString('base64'),
+      sizeBytes: rawBuf.byteLength,
+      fileName,
+      label: `PULMA Skill Layout Benchmark (${fileName})`,
+    };
+    SKILL_IMAGE_CACHE.set(fullPath, mediaPart);
+    return {
+      fileName,
+      relativeSkillPath: `pulma-commercial-ad-design/references/images/${fileName}`,
+      mediaPart,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function extractAutonomousPromptFromExample(rawMd: string): string {
+  // Prefer the final autonomous prompt section from VRE benchmark examples
+  const markerMatch = rawMd.match(
+    /##\s*(?:2\.|3\.|Prompt\s+Aut[oó]nomo|Final\s+Prompt|Autonomous\s+Prompt)[^\n]*\n([\s\S]+)/i,
+  );
+  const segment = markerMatch ? markerMatch[1] : rawMd;
+  const fenced = segment.match(/```(?:text|markdown)?\n([\s\S]*?)```/i);
+  const extracted = (fenced ? fenced[1] : segment).trim();
+  return extracted.length > 1800 ? `${extracted.slice(0, 1800)}\n...` : extracted;
+}
+
+export interface PostReadyVrePromptBlueprint {
+  available: boolean;
+  templateText: string;
+  exampleBlocks: Array<{ fileName: string; excerpt: string }>;
+  filesLoaded: string[];
+  combinedGuideText: string;
+}
+
+/**
+ * Loads the Engenharia Reversa Visual (`engenharia-reversa-visual`) post-ready
+ * `PROMPT_TEMPLATE.md` and the closest benchmark poster prompt example
+ * (`01_HEINZ_NO_MEAL.md`, `02_FOODNEST_SUPERMARKET.md`, `03_JUNIORA_FASHION.md`, etc.)
+ * so both Commercial Ad and Creative Shortcuts generate complete, post-ready visual prompts.
+ */
+export function loadPostReadyVrePromptBlueprint(params: {
+  queryText: string;
+  categoryHint?: string;
+  maxExamples?: number;
+}): PostReadyVrePromptBlueprint {
+  const root = resolveSkillDir('engenharia-reversa-visual');
+  const filesLoaded: string[] = [];
+  const templateText = readCached(root, 'templates/PROMPT_TEMPLATE.md')?.trim() || '';
+  if (templateText) {
+    filesLoaded.push('engenharia-reversa-visual/templates/PROMPT_TEMPLATE.md');
+  }
+
+  const limit = params.maxExamples ?? 1;
+  let matchedFiles = selectRelevantVreExamples({
+    instruction: params.queryText,
+    categoryHint: params.categoryHint,
+    mode: 'PROMPT_ONLY',
+    maxExamples: limit,
+  });
+
+  if (matchedFiles.length === 0) {
+    const lower = `${params.queryText} ${params.categoryHint || ''}`.toLowerCase();
+    if (/(comida|menu|restaurante|prato|pizza|hamb|frango|food|lanche|almo|jantar|promo)/i.test(lower)) {
+      matchedFiles = ['01_HEINZ_NO_MEAL.md'];
+    } else if (/(moda|vestido|roupa|retrato|editorial|fashion|beleza|perfume|cosm)/i.test(lower)) {
+      matchedFiles = ['03_JUNIORA_FASHION.md'];
+    } else if (/(t[eé]nis|sapato|sneaker|cal[çc]ado|desporto)/i.test(lower)) {
+      matchedFiles = ['04_SUSPENDED_SNEAKER.md'];
+    } else {
+      matchedFiles = ['01_HEINZ_NO_MEAL.md'];
+    }
+  }
+
+  const exampleBlocks: Array<{ fileName: string; excerpt: string }> = [];
+  for (const fileName of matchedFiles.slice(0, limit)) {
+    const raw = loadVreExampleRaw(fileName);
+    if (!raw) continue;
+    filesLoaded.push(`engenharia-reversa-visual/examples/${fileName}`);
+    exampleBlocks.push({
+      fileName,
+      excerpt: extractAutonomousPromptFromExample(raw),
+    });
+  }
+
+  const guideParts: string[] = [];
+  if (templateText) {
+    guideParts.push(`=== ENGENHARIA REVERSA VISUAL — PROMPT TEMPLATE ===\n${templateText}`);
+  }
+  for (const ex of exampleBlocks) {
+    guideParts.push(
+      `=== BENCHMARK STRUCTURE MODEL (${ex.fileName} — STUDY STRUCTURE, TYPOGRAPHY & CRAFT ONLY; NEVER COPY ITS BRAND OR PRODUCT) ===\n${ex.excerpt}`,
+    );
+  }
+
+  return {
+    available: filesLoaded.length > 0,
+    templateText,
+    exampleBlocks,
+    filesLoaded,
+    combinedGuideText: guideParts.join('\n\n---\n\n'),
   };
 }
 

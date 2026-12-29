@@ -1,6 +1,7 @@
 import express, { type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
+import multer from 'multer';
 import { refineProjectWithAssistant } from './geminiService';
 import { getKnowledgeCatalogSummary } from './engine/knowledge/retriever';
 import { SPECIALIST_ENGINE_REGISTRY } from './engine/specialistRegistry';
@@ -12,7 +13,17 @@ import { extractVerifiedAssetProfile } from './engine/assetIntelligence';
 import { runPulmaExecutionPipeline } from './engine/executionPipeline';
 import { getVreSkillRuntimeStatus } from './engine/knowledge/vreSkillLoader';
 import { getAllInstalledSkillsStatus } from './engine/knowledge/skillRegistryLoader';
-import { getGeminiRuntimeStatus } from './engine/geminiRuntime';
+import {
+  getGeminiRuntimeStatus,
+  isGeminiRuntimeError,
+} from './engine/geminiRuntime';
+import {
+  deleteStoredMedia,
+  MAX_UPLOAD_BYTES,
+  normalizeAndValidateMediaType,
+  saveUploadedMediaBuffer,
+  validateMediaSize,
+} from './engine/mediaUploadStore';
 import { runVisualReverseEngineering } from './engine/visualReverseEngineer';
 import { resolveVreRoutingDecision } from './engine/vreRouter';
 import { runCreativeShortcutEngine } from './engine/creativeShortcutEngine';
@@ -33,33 +44,54 @@ import { BENCHMARK_SCENARIOS } from './benchmark/scenarios';
 import { runBenchmarkSuite } from './benchmark/runner';
 import type { PulmaHistoryEntry, PulmaProject } from '../src/types/pulma';
 
-const DATA_DIR = path.resolve(process.cwd(), 'server', 'data');
-const PROJECTS_FILE = path.join(DATA_DIR, 'projects.json');
-const HISTORY_FILE = path.join(DATA_DIR, 'history.json');
-const BENCHMARK_FEEDBACK_FILE = path.join(DATA_DIR, 'benchmark-feedback.json');
+function getStoragePaths() {
+  const dataDir = process.env.PULMA_DATA_DIR?.trim()
+    ? path.resolve(process.env.PULMA_DATA_DIR.trim())
+    : path.resolve(process.cwd(), 'server', 'data');
+  return {
+    dataDir,
+    projectsFile: path.join(dataDir, 'projects.json'),
+    historyFile: path.join(dataDir, 'history.json'),
+    benchmarkFeedbackFile: path.join(dataDir, 'benchmark-feedback.json'),
+  };
+}
+
+function sendRouteError(res: Response, err: unknown, fallbackMessage: string): void {
+  if (isGeminiRuntimeError(err)) {
+    res.status(err.httpStatus).json({
+      error: err.message,
+      errorCode: err.code,
+      model: err.model,
+    });
+    return;
+  }
+  res.status(500).json({ error: fallbackMessage });
+}
 
 function ensureStorage(): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+  const { dataDir, projectsFile, historyFile } = getStoragePaths();
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true });
   }
-  if (!fs.existsSync(PROJECTS_FILE)) {
-    fs.writeFileSync(PROJECTS_FILE, JSON.stringify([], null, 2), 'utf8');
+  if (!fs.existsSync(projectsFile)) {
+    fs.writeFileSync(projectsFile, JSON.stringify([], null, 2), 'utf8');
   }
-  if (!fs.existsSync(HISTORY_FILE)) {
-    fs.writeFileSync(HISTORY_FILE, JSON.stringify([], null, 2), 'utf8');
+  if (!fs.existsSync(historyFile)) {
+    fs.writeFileSync(historyFile, JSON.stringify([], null, 2), 'utf8');
   }
 }
 
 function readProjects(): PulmaProject[] {
   ensureStorage();
+  const { projectsFile } = getStoragePaths();
   try {
-    const raw = fs.readFileSync(PROJECTS_FILE, 'utf8');
+    const raw = fs.readFileSync(projectsFile, 'utf8');
     const parsed = JSON.parse(raw) as PulmaProject[];
     if (!Array.isArray(parsed)) return [];
     // Never expose legacy seeded fake demo projects as user records
     const realOnly = parsed.filter((p) => p && !p.isDemo);
     if (realOnly.length !== parsed.length) {
-      fs.writeFileSync(PROJECTS_FILE, JSON.stringify(realOnly, null, 2), 'utf8');
+      fs.writeFileSync(projectsFile, JSON.stringify(realOnly, null, 2), 'utf8');
     }
     return realOnly;
   } catch {
@@ -69,14 +101,16 @@ function readProjects(): PulmaProject[] {
 
 function writeProjects(projects: PulmaProject[]): void {
   ensureStorage();
+  const { projectsFile } = getStoragePaths();
   const realOnly = projects.filter((p) => p && !p.isDemo);
-  fs.writeFileSync(PROJECTS_FILE, JSON.stringify(realOnly, null, 2), 'utf8');
+  fs.writeFileSync(projectsFile, JSON.stringify(realOnly, null, 2), 'utf8');
 }
 
 function readHistory(): PulmaHistoryEntry[] {
   ensureStorage();
+  const { historyFile } = getStoragePaths();
   try {
-    const raw = fs.readFileSync(HISTORY_FILE, 'utf8');
+    const raw = fs.readFileSync(historyFile, 'utf8');
     const parsed = JSON.parse(raw) as PulmaHistoryEntry[];
     return Array.isArray(parsed) ? parsed : [];
   } catch {
@@ -86,7 +120,8 @@ function readHistory(): PulmaHistoryEntry[] {
 
 function writeHistory(entries: PulmaHistoryEntry[]): void {
   ensureStorage();
-  fs.writeFileSync(HISTORY_FILE, JSON.stringify(entries.slice(0, 200), null, 2), 'utf8');
+  const { historyFile } = getStoragePaths();
+  fs.writeFileSync(historyFile, JSON.stringify(entries.slice(0, 200), null, 2), 'utf8');
 }
 
 function buildCapabilityMatrix() {
@@ -107,9 +142,9 @@ function buildCapabilityMatrix() {
     },
     {
       id: 'cap-model-adapters',
-      labelPtMz: `Registo de ${listModelAdapters().length} adaptadores de modelos externos`,
+      labelPtMz: `Registo de ${listModelAdapters().length} destinos externos activos`,
       status: 'OPERATIONAL' as const,
-      notePtMz: 'Adaptação sintáctica para Nano Banana, GPT Image, Meta AI, Midjourney, Flux, Google Flow, Seedance e Kling.',
+      notePtMz: 'Adaptação para Gemini — Nano Banana, ChatGPT Images e Google Flow — Veo.',
     },
     {
       id: 'cap-persistence',
@@ -148,7 +183,169 @@ function buildCapabilityMatrix() {
 
 export function createPulmaApiApp(): express.Express {
   const app = express();
-  app.use(express.json({ limit: '25mb' }));
+  app.use(express.json({ limit: '16mb' }));
+
+  const mediaUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+      fileSize: MAX_UPLOAD_BYTES,
+      files: 1,
+    },
+  });
+
+  app.post('/api/media/upload', (req: Request, res: Response) => {
+    mediaUpload.single('file')(req, res, (uploadErr: unknown) => {
+      if (uploadErr) {
+        const isMulterLimit =
+          uploadErr instanceof multer.MulterError && uploadErr.code === 'LIMIT_FILE_SIZE';
+        res.status(isMulterLimit ? 413 : 400).json({
+          error: isMulterLimit
+            ? 'Ficheiro demasiado grande. O limite máximo absoluto é 50 MB.'
+            : 'Não foi possível processar o carregamento multipart do ficheiro.',
+          errorCode: 'INVALID_INPUT',
+        });
+        return;
+      }
+
+      const file = req.file;
+      if (!file) {
+        res.status(400).json({
+          error: 'Nenhum ficheiro recebido no campo "file".',
+          errorCode: 'INVALID_INPUT',
+        });
+        return;
+      }
+
+      const typeCheck = normalizeAndValidateMediaType(file.mimetype, file.originalname);
+      if (!typeCheck.valid) {
+        res.status(400).json({
+          error: typeCheck.reason,
+          errorCode: 'INVALID_INPUT',
+        });
+        return;
+      }
+
+      const sizeCheck = validateMediaSize(typeCheck.mediaKind, file.size);
+      if (!sizeCheck.valid) {
+        res.status(413).json({
+          error: sizeCheck.reason,
+          errorCode: 'INVALID_INPUT',
+        });
+        return;
+      }
+
+      try {
+        const stored = saveUploadedMediaBuffer({
+          buffer: file.buffer,
+          originalName: file.originalname,
+          mimeType: typeCheck.mimeType,
+          mediaKind: typeCheck.mediaKind,
+          ext: typeCheck.ext,
+        });
+        res.status(201).json({
+          mediaId: stored.mediaId,
+          originalName: stored.originalName,
+          mimeType: stored.mimeType,
+          mediaKind: stored.mediaKind,
+          sizeBytes: stored.sizeBytes,
+        });
+      } catch {
+        res.status(500).json({
+          error: 'Erro interno ao guardar temporariamente o ficheiro multimédia no servidor.',
+        });
+      }
+    });
+  });
+
+  // JSON base64 fallback upload endpoint for reverse proxies / mobile browsers where multipart may fail
+  app.post('/api/media/upload-base64', (req: Request, res: Response) => {
+    const body = (req.body || {}) as {
+      fileName?: string;
+      mimeType?: string;
+      dataUrl?: string;
+      base64Data?: string;
+    };
+
+    let rawMime = typeof body.mimeType === 'string' ? body.mimeType : '';
+    let base64Str = typeof body.base64Data === 'string' ? body.base64Data : '';
+
+    if (!base64Str && typeof body.dataUrl === 'string') {
+      const match = body.dataUrl.match(/^data:([^;,]+);base64,(.+)$/);
+      if (match) {
+        rawMime = rawMime || match[1];
+        base64Str = match[2];
+      }
+    }
+
+    if (!base64Str) {
+      res.status(400).json({
+        error: 'Nenhum conteúdo multimédia válido recebido.',
+        errorCode: 'INVALID_INPUT',
+      });
+      return;
+    }
+
+    const originalName =
+      typeof body.fileName === 'string' && body.fileName.trim()
+        ? body.fileName.trim()
+        : 'material-carregado';
+
+    const typeCheck = normalizeAndValidateMediaType(rawMime, originalName);
+    if (!typeCheck.valid) {
+      res.status(400).json({
+        error: typeCheck.reason,
+        errorCode: 'INVALID_INPUT',
+      });
+      return;
+    }
+
+    let buffer: Buffer;
+    try {
+      buffer = Buffer.from(base64Str, 'base64');
+    } catch {
+      res.status(400).json({
+        error: 'Conteúdo base64 inválido.',
+        errorCode: 'INVALID_INPUT',
+      });
+      return;
+    }
+
+    const sizeCheck = validateMediaSize(typeCheck.mediaKind, buffer.length);
+    if (!sizeCheck.valid) {
+      res.status(413).json({
+        error: sizeCheck.reason,
+        errorCode: 'INVALID_INPUT',
+      });
+      return;
+    }
+
+    try {
+      const stored = saveUploadedMediaBuffer({
+        buffer,
+        originalName,
+        mimeType: typeCheck.mimeType,
+        mediaKind: typeCheck.mediaKind,
+        ext: typeCheck.ext,
+      });
+      res.status(201).json({
+        mediaId: stored.mediaId,
+        originalName: stored.originalName,
+        mimeType: stored.mimeType,
+        mediaKind: stored.mediaKind,
+        sizeBytes: stored.sizeBytes,
+      });
+    } catch {
+      res.status(500).json({
+        error: 'Erro interno ao guardar temporariamente o ficheiro multimédia no servidor.',
+      });
+    }
+  });
+
+  app.delete('/api/media/:mediaId', (req: Request, res: Response) => {
+    const mediaId = String(req.params.mediaId || '');
+    const deleted = deleteStoredMedia(mediaId);
+    res.json({ ok: true, deleted });
+  });
 
   app.get('/api/health', (_req: Request, res: Response) => {
     const projects = readProjects();
@@ -303,8 +500,8 @@ export function createPulmaApiApp(): express.Express {
         return;
       }
       res.json({ deliverable: result.deliverable });
-    } catch {
-      res.status(500).json({ error: 'Erro interno no motor de atalhos criativos PULMA.' });
+    } catch (err) {
+      sendRouteError(res, err, 'Erro interno no motor de atalhos criativos PULMA.');
     }
   });
 
@@ -348,8 +545,8 @@ export function createPulmaApiApp(): express.Express {
         routing,
         deliverable: result.deliverable,
       });
-    } catch {
-      res.status(500).json({ error: 'Erro interno no motor Engenharia Reversa Visual.' });
+    } catch (err) {
+      sendRouteError(res, err, 'Erro interno no motor Engenharia Reversa Visual.');
     }
   });
 
@@ -378,8 +575,8 @@ export function createPulmaApiApp(): express.Express {
         useLiveApi,
       });
       res.json({ assetProfile });
-    } catch {
-      res.status(500).json({ error: 'Não foi possível analisar os materiais carregados.' });
+    } catch (err) {
+      sendRouteError(res, err, 'Não foi possível analisar os materiais carregados.');
     }
   });
 
@@ -398,8 +595,8 @@ export function createPulmaApiApp(): express.Express {
         projectPatch: result.projectPatch,
         gemini: getGeminiRuntimeStatus(),
       });
-    } catch {
-      res.status(500).json({ error: 'Erro interno no pipeline de execução PULMA.' });
+    } catch (err) {
+      sendRouteError(res, err, 'Erro interno no pipeline de execução PULMA.');
     }
   });
 
@@ -417,17 +614,18 @@ export function createPulmaApiApp(): express.Express {
         deliverable: result.deliverable,
         projectPatch: mapDeliverableToProjectPatch(result.deliverable),
       });
-    } catch {
-      res.status(500).json({ error: 'Erro interno no motor PULMA VIDEO DIRECTOR.' });
+    } catch (err) {
+      sendRouteError(res, err, 'Erro interno no motor PULMA VIDEO DIRECTOR.');
     }
   });
 
   app.get('/api/dev/benchmark/scenarios', (_req: Request, res: Response) => {
     ensureStorage();
+    const { benchmarkFeedbackFile } = getStoragePaths();
     let feedback: Record<string, unknown> = {};
-    if (fs.existsSync(BENCHMARK_FEEDBACK_FILE)) {
+    if (fs.existsSync(benchmarkFeedbackFile)) {
       try {
-        feedback = JSON.parse(fs.readFileSync(BENCHMARK_FEEDBACK_FILE, 'utf8'));
+        feedback = JSON.parse(fs.readFileSync(benchmarkFeedbackFile, 'utf8'));
       } catch {
         feedback = {};
       }
@@ -456,6 +654,7 @@ export function createPulmaApiApp(): express.Express {
 
   app.post('/api/dev/benchmark/feedback', (req: Request, res: Response) => {
     ensureStorage();
+    const { benchmarkFeedbackFile } = getStoragePaths();
     const { scenarioId, reviewer, verdict, rating, notes } = req.body as {
       scenarioId?: string;
       reviewer?: string;
@@ -468,9 +667,9 @@ export function createPulmaApiApp(): express.Express {
       return;
     }
     let current: Record<string, unknown> = {};
-    if (fs.existsSync(BENCHMARK_FEEDBACK_FILE)) {
+    if (fs.existsSync(benchmarkFeedbackFile)) {
       try {
-        current = JSON.parse(fs.readFileSync(BENCHMARK_FEEDBACK_FILE, 'utf8'));
+        current = JSON.parse(fs.readFileSync(benchmarkFeedbackFile, 'utf8'));
       } catch {
         current = {};
       }
@@ -484,7 +683,7 @@ export function createPulmaApiApp(): express.Express {
       updatedAt: new Date().toISOString(),
     };
     current[scenarioId] = entry;
-    fs.writeFileSync(BENCHMARK_FEEDBACK_FILE, JSON.stringify(current, null, 2), 'utf8');
+    fs.writeFileSync(benchmarkFeedbackFile, JSON.stringify(current, null, 2), 'utf8');
     res.json({ ok: true, entry });
   });
 
@@ -492,8 +691,8 @@ export function createPulmaApiApp(): express.Express {
     try {
       const result = await refineProjectWithAssistant(req.body);
       res.json(result);
-    } catch {
-      res.status(500).json({ error: 'Não foi possível processar o ajuste do assistente.' });
+    } catch (err) {
+      sendRouteError(res, err, 'Não foi possível processar o ajuste do assistente.');
     }
   });
 

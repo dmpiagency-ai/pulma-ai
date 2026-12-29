@@ -8,11 +8,14 @@ import type {
 } from '../../../src/schemas/assetIntelligenceSchema';
 import type { AspectRatioOption } from '../../../src/types/pulma';
 
+export type ActiveModelAdapterId = 'nano-banana' | 'gpt-image' | 'google-flow-veo';
+
 export interface ConfigurableModelAdapter {
-  adapterId: string;
+  adapterId: ActiveModelAdapterId;
   displayName: string;
   vendor: string;
   category: 'video' | 'image';
+  officialUrl: string;
   supportedRatios: AspectRatioOption[];
   maxDurationSec?: number;
   verifiedCapabilities: {
@@ -37,19 +40,95 @@ export interface ConfigurableModelAdapter {
   };
 }
 
-const ADAPTER_OVERRIDE_FILE = path.resolve(
-  process.cwd(),
-  'server',
-  'data',
-  'model-adapters.json',
-);
+function getAdapterOverrideFile(): string {
+  const baseDir = process.env.PULMA_DATA_DIR?.trim()
+    ? path.resolve(process.env.PULMA_DATA_DIR.trim())
+    : path.resolve(process.cwd(), 'server', 'data');
+  return path.join(baseDir, 'model-adapters.json');
+}
 
+/**
+ * Active destination catalogue strictly consolidated to ONLY the 3 official destinations:
+ *  - Image: Gemini — Nano Banana (`nano-banana`), ChatGPT Images (`gpt-image`)
+ *  - Video: Google Flow — Veo (`google-flow-veo`)
+ */
 const DEFAULT_ADAPTERS: ConfigurableModelAdapter[] = [
   {
+    adapterId: 'nano-banana',
+    displayName: 'Gemini — Nano Banana',
+    vendor: 'Google',
+    category: 'image',
+    officialUrl: 'https://gemini.google.com',
+    supportedRatios: ['1:1', '4:5', '9:16', '3:4', '16:9', '4:3', '3:2', '2:3', '21:9'],
+    verifiedCapabilities: {
+      supportsMultiAssetReference: true,
+      supportsNegativeChannel: true,
+      supportsStartEndFrames: false,
+      supportsNativeAudioCues: false,
+      reliableExactTypography: true,
+    },
+    frameworkStatus: 'pulma_verified_baseline',
+    honestCapabilityNotePtMz:
+      'Optimizado para Gemini — Nano Banana (arte pronta a publicar com tipografia integrada, fotografia comercial e fidelidade de produto).',
+    templateConfig: {
+      sectionOrder: [
+        'deliverable',
+        'asset_roles',
+        'composition',
+        'subject_direction',
+        'text_and_typography',
+        'graphic_elements',
+        'palette',
+        'lighting',
+        'final_output',
+      ],
+      wrapperFormat: 'structured_blocks',
+      negativeDelivery: 'separate_channel',
+      hybridTextZoneInstruction:
+        'Leave the designated upper headline and lower footer areas clean and unobstructed without embedded lettering so copy can be added manually later.',
+    },
+  },
+  {
+    adapterId: 'gpt-image',
+    displayName: 'ChatGPT Images',
+    vendor: 'OpenAI',
+    category: 'image',
+    officialUrl: 'https://chatgpt.com',
+    supportedRatios: ['1:1', '4:5', '9:16', '3:4', '16:9', '4:3', '3:2', '2:3', '21:9'],
+    verifiedCapabilities: {
+      supportsMultiAssetReference: true,
+      supportsNegativeChannel: false,
+      supportsStartEndFrames: false,
+      supportsNativeAudioCues: false,
+      reliableExactTypography: true,
+    },
+    frameworkStatus: 'pulma_verified_baseline',
+    honestCapabilityNotePtMz:
+      'Optimizado para ChatGPT Images (arte final pronta a publicar com tipografia nítida em português e direcção visual editorial).',
+    templateConfig: {
+      sectionOrder: [
+        'deliverable',
+        'asset_roles',
+        'composition',
+        'subject_direction',
+        'text_and_typography',
+        'graphic_elements',
+        'palette',
+        'lighting',
+        'final_output',
+      ],
+      wrapperFormat: 'natural_prose',
+      negativeDelivery: 'inline_affirmative_avoidance',
+      hybridTextZoneInstruction:
+        'Leave the designated headline and footer bands visually calm and unobstructed without embedded lettering so copy can be added manually later.',
+    },
+  },
+  {
     adapterId: 'google-flow-veo',
-    displayName: 'Google Flow',
+    displayName: 'Google Flow — Veo',
     vendor: 'Google',
     category: 'video',
+    officialUrl: 'https://labs.google/fx/tools/flow',
     supportedRatios: ['16:9', '9:16'],
     maxDurationSec: 8,
     verifiedCapabilities: {
@@ -61,12 +140,12 @@ const DEFAULT_ADAPTERS: ConfigurableModelAdapter[] = [
     },
     frameworkStatus: 'pulma_verified_baseline',
     honestCapabilityNotePtMz:
-      'Perfil base verificável para Google Flow / Veo (clips curtos até 8s, referência First Frame/Ingredients e pistas sonoras). Template preparado para futura actualização do proprietário.',
+      'Optimizado para Google Flow — Veo (sequências até 8s, referência First Frame e pistas sonoras).',
     templateConfig: {
       sectionOrder: [
         'deliverable',
         'asset_roles',
-        'product_preservation',
+        'subject_direction',
         'composition',
         'motion_and_lighting',
         'text_safe_zone',
@@ -74,238 +153,34 @@ const DEFAULT_ADAPTERS: ConfigurableModelAdapter[] = [
       wrapperFormat: 'natural_prose',
       negativeDelivery: 'separate_channel',
       hybridTextZoneInstruction:
-        'Keep reserved negative-space text zones completely blank and free of AI-generated letters, prices, or fake logos.',
-    },
-  },
-  {
-    adapterId: 'seedance',
-    displayName: 'Seedance',
-    vendor: 'ByteDance / Seed',
-    category: 'video',
-    supportedRatios: ['16:9', '9:16', '1:1', '4:5'],
-    maxDurationSec: 10,
-    verifiedCapabilities: {
-      supportsMultiAssetReference: true,
-      supportsNegativeChannel: false,
-      supportsStartEndFrames: true,
-      supportsNativeAudioCues: false,
-      reliableExactTypography: false,
-    },
-    frameworkStatus: 'pulma_configurable_baseline',
-    honestCapabilityNotePtMz:
-      'Adaptador configurável preparado para Seedance sem sintaxe proprietária inventada. Aguarda template definitivo do proprietário.',
-    templateConfig: {
-      sectionOrder: [
-        'deliverable',
-        'product_preservation',
-        'composition',
-        'motion_and_lighting',
-        'text_safe_zone',
-      ],
-      wrapperFormat: 'natural_prose',
-      negativeDelivery: 'inline_affirmative_avoidance',
-      hybridTextZoneInstruction:
-        'Maintain uncluttered solid-toned negative space in the layout zones reserved for external logo and Portuguese typesetting; render zero embedded lettering.',
-    },
-  },
-  {
-    adapterId: 'kling-ai',
-    displayName: 'Kling',
-    vendor: 'Kuaishou',
-    category: 'video',
-    supportedRatios: ['16:9', '9:16', '1:1'],
-    maxDurationSec: 10,
-    verifiedCapabilities: {
-      supportsMultiAssetReference: true,
-      supportsNegativeChannel: true,
-      supportsStartEndFrames: true,
-      supportsNativeAudioCues: false,
-      reliableExactTypography: false,
-    },
-    frameworkStatus: 'pulma_verified_baseline',
-    honestCapabilityNotePtMz:
-      'Perfil orientado a trajectória física de movimento e ancoragem Start/End Frame (sem campo de áudio no prompt principal).',
-    templateConfig: {
-      sectionOrder: [
-        'product_preservation',
-        'motion_and_lighting',
-        'composition',
-        'text_safe_zone',
-      ],
-      wrapperFormat: 'vector_trajectory',
-      negativeDelivery: 'separate_channel',
-      hybridTextZoneInstruction:
-        'Preserve clean unobstructed typography zones across the entire clip duration with no rendered text or synthetic brand marks.',
-    },
-  },
-  {
-    adapterId: 'nano-banana',
-    displayName: 'Nano Banana',
-    vendor: 'Google / Studio',
-    category: 'image',
-    supportedRatios: ['9:16', '4:5', '1:1', '16:9'],
-    verifiedCapabilities: {
-      supportsMultiAssetReference: true,
-      supportsNegativeChannel: true,
-      supportsStartEndFrames: false,
-      supportsNativeAudioCues: false,
-      reliableExactTypography: false,
-    },
-    frameworkStatus: 'pulma_verified_baseline',
-    honestCapabilityNotePtMz:
-      'Perfil multi-referência para fotografia comercial e preservação de produto/embalagem com modo híbrido de texto seguro.',
-    templateConfig: {
-      sectionOrder: [
-        'deliverable',
-        'asset_roles',
-        'product_preservation',
-        'composition',
-        'palette',
-        'lighting',
-        'text_safe_zone',
-      ],
-      wrapperFormat: 'structured_blocks',
-      negativeDelivery: 'separate_channel',
-      hybridTextZoneInstruction:
-        'MODE B (HYBRID ARTWORK): Do NOT generate any letters, words, prices, phone numbers, watermarks, or fake logos anywhere inside the image. Leave the specified header, headline, price badge, and CTA zones cleanly shaded and unobstructed for exact external typesetting.',
-    },
-  },
-  {
-    adapterId: 'gpt-image',
-    displayName: 'GPT Image',
-    vendor: 'OpenAI',
-    category: 'image',
-    supportedRatios: ['1:1', '4:5', '9:16', '16:9'],
-    verifiedCapabilities: {
-      supportsMultiAssetReference: true,
-      supportsNegativeChannel: false,
-      supportsStartEndFrames: false,
-      supportsNativeAudioCues: false,
-      reliableExactTypography: false,
-    },
-    frameworkStatus: 'pulma_configurable_baseline',
-    honestCapabilityNotePtMz:
-      'Adaptador configurável preparado para GPT Image sem regras proprietárias inventadas. Aguarda template definitivo do proprietário.',
-    templateConfig: {
-      sectionOrder: [
-        'deliverable',
-        'asset_roles',
-        'product_preservation',
-        'composition',
-        'palette',
-        'lighting',
-        'text_safe_zone',
-      ],
-      wrapperFormat: 'natural_prose',
-      negativeDelivery: 'inline_affirmative_avoidance',
-      hybridTextZoneInstruction:
-        'Keep the designated header, headline, price callout, and footer areas visually clean and completely empty of any generated text, numerals, or brand logos so exact Portuguese copy and original logo files can be placed reliably in layout software.',
-    },
-  },
-  {
-    adapterId: 'meta-ai',
-    displayName: 'Meta AI',
-    vendor: 'Meta',
-    category: 'image',
-    supportedRatios: ['1:1', '4:5', '9:16', '16:9'],
-    verifiedCapabilities: {
-      supportsMultiAssetReference: false,
-      supportsNegativeChannel: false,
-      supportsStartEndFrames: false,
-      supportsNativeAudioCues: false,
-      reliableExactTypography: false,
-    },
-    frameworkStatus: 'pulma_configurable_baseline',
-    honestCapabilityNotePtMz:
-      'Adaptador configurável preparado para Meta AI (prosa afirmativa directa sem flags CLI não verificadas). Aguarda template definitivo do proprietário.',
-    templateConfig: {
-      sectionOrder: [
-        'deliverable',
-        'product_preservation',
-        'composition',
-        'palette',
-        'lighting',
-        'text_safe_zone',
-      ],
-      wrapperFormat: 'natural_prose',
-      negativeDelivery: 'inline_affirmative_avoidance',
-      hybridTextZoneInstruction:
-        'Keep clean negative-space bands reserved for external typography and original brand logo placement, with zero embedded lettering or symbols.',
-    },
-  },
-  {
-    adapterId: 'runway-gen3',
-    displayName: 'Runway Gen-3 Alpha',
-    vendor: 'Runway',
-    category: 'video',
-    supportedRatios: ['16:9', '9:16'],
-    maxDurationSec: 10,
-    verifiedCapabilities: {
-      supportsMultiAssetReference: true,
-      supportsNegativeChannel: false,
-      supportsStartEndFrames: true,
-      supportsNativeAudioCues: false,
-      reliableExactTypography: false,
-    },
-    frameworkStatus: 'pulma_verified_baseline',
-    honestCapabilityNotePtMz: 'Perfil camera-first afirmativo sem canal negativo dedicado.',
-    templateConfig: {
-      sectionOrder: ['motion_and_lighting', 'product_preservation', 'composition', 'text_safe_zone'],
-      wrapperFormat: 'natural_prose',
-      negativeDelivery: 'inline_affirmative_avoidance',
-      hybridTextZoneInstruction: 'Keep clean uninterrupted negative space for post-production titles and logo.',
-    },
-  },
-  {
-    adapterId: 'midjourney-v7',
-    displayName: 'Midjourney v7',
-    vendor: 'Midjourney',
-    category: 'image',
-    supportedRatios: ['9:16', '4:5', '1:1', '16:9'],
-    verifiedCapabilities: {
-      supportsMultiAssetReference: true,
-      supportsNegativeChannel: true,
-      supportsStartEndFrames: false,
-      supportsNativeAudioCues: false,
-      reliableExactTypography: false,
-    },
-    frameworkStatus: 'pulma_verified_baseline',
-    honestCapabilityNotePtMz: 'Perfil fotográfico compacto com parâmetros `--ar` e `--no` finais.',
-    templateConfig: {
-      sectionOrder: ['deliverable', 'product_preservation', 'composition', 'palette', 'lighting', 'text_safe_zone'],
-      wrapperFormat: 'natural_prose',
-      negativeDelivery: 'separate_channel',
-      hybridTextZoneInstruction: 'clean empty negative space zones for external logo and typography, no embedded text',
-    },
-  },
-  {
-    adapterId: 'flux-pro',
-    displayName: 'Flux 1.1 Pro',
-    vendor: 'Black Forest Labs',
-    category: 'image',
-    supportedRatios: ['9:16', '4:5', '1:1', '16:9'],
-    verifiedCapabilities: {
-      supportsMultiAssetReference: false,
-      supportsNegativeChannel: false,
-      supportsStartEndFrames: false,
-      supportsNativeAudioCues: false,
-      reliableExactTypography: false,
-    },
-    frameworkStatus: 'pulma_verified_baseline',
-    honestCapabilityNotePtMz: 'Perfil de prosa espacial descritiva sem canal negativo dedicado.',
-    templateConfig: {
-      sectionOrder: ['deliverable', 'product_preservation', 'composition', 'palette', 'lighting', 'text_safe_zone'],
-      wrapperFormat: 'natural_prose',
-      negativeDelivery: 'inline_affirmative_avoidance',
-      hybridTextZoneInstruction: 'Leave clean matte negative space in the reserved typography zones with zero embedded lettering.',
+        'Keep the framing clean and cinematic without garbled motion text or accidental synthetic watermarks.',
     },
   },
 ];
 
+const LEGACY_ADAPTER_MAP: Record<string, ActiveModelAdapterId> = {
+  'nano-banana': 'nano-banana',
+  'gpt-image': 'gpt-image',
+  'google-flow-veo': 'google-flow-veo',
+  'kling-ai': 'google-flow-veo',
+  seedance: 'google-flow-veo',
+  'runway-gen3': 'google-flow-veo',
+  runway: 'google-flow-veo',
+  'midjourney-v7': 'nano-banana',
+  'flux-pro': 'nano-banana',
+  'meta-ai': 'nano-banana',
+};
+
+export function normalizeAdapterId(adapterId?: string | null): ActiveModelAdapterId {
+  if (!adapterId) return 'nano-banana';
+  return LEGACY_ADAPTER_MAP[adapterId.trim().toLowerCase()] ?? 'nano-banana';
+}
+
 function loadCustomOverrides(): Record<string, Partial<ConfigurableModelAdapter['templateConfig']>> {
   try {
-    if (!fs.existsSync(ADAPTER_OVERRIDE_FILE)) return {};
-    const parsed = JSON.parse(fs.readFileSync(ADAPTER_OVERRIDE_FILE, 'utf8'));
+    const file = getAdapterOverrideFile();
+    if (!fs.existsSync(file)) return {};
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
     return {};
@@ -329,8 +204,9 @@ export function listModelAdapters(): ConfigurableModelAdapter[] {
 }
 
 export function getModelAdapter(adapterId: string): ConfigurableModelAdapter {
+  const normalized = normalizeAdapterId(adapterId);
   const all = listModelAdapters();
-  return all.find((a) => a.adapterId === adapterId) ?? all.find((a) => a.adapterId === 'nano-banana') ?? all[0];
+  return all.find((a) => a.adapterId === normalized) ?? all[0];
 }
 
 export function updateModelAdapterTemplate(
@@ -339,15 +215,94 @@ export function updateModelAdapterTemplate(
 ): ConfigurableModelAdapter | null {
   const base = DEFAULT_ADAPTERS.find((a) => a.adapterId === adapterId);
   if (!base) return null;
-  const dir = path.dirname(ADAPTER_OVERRIDE_FILE);
+  const file = getAdapterOverrideFile();
+  const dir = path.dirname(file);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   const current = loadCustomOverrides();
   current[adapterId] = {
     ...(current[adapterId] || {}),
     ...patch,
   };
-  fs.writeFileSync(ADAPTER_OVERRIDE_FILE, JSON.stringify(current, null, 2), 'utf8');
+  fs.writeFileSync(file, JSON.stringify(current, null, 2), 'utf8');
   return getModelAdapter(adapterId);
+}
+
+function isSyntheticSubjectName(text: string): boolean {
+  const stem = text
+    .replace(/^campanha\s+com\s+/i, '')
+    .replace(/\.[a-z0-9]+$/i, '')
+    .trim();
+  if (!stem) return true;
+  if (
+    /^(?:imagem[-_ ]?colada|video[-_ ]?colado|material[-_ ]?carregado|materiais\s+carregados|image|photo|foto|video|blob|capture|screenshot|captura|whatsapp[-_ ]?image|img|dsc|pxl|mvimg|dcim|bk\d+)[-_ \d]*[a-f0-9]*$/i.test(
+      stem,
+    )
+  ) {
+    return true;
+  }
+  if (/^[a-z]{1,3}\d{4,}(?:[_-][a-z0-9]+)?$/i.test(stem)) {
+    return true;
+  }
+  return /^[\d_-]+$/.test(stem);
+}
+
+function deriveHonestSubjectLabel(
+  assetProfile: VerifiedAssetProfile,
+  userIdea?: string,
+): { label: string; isConfirmedProduct: boolean } {
+  const cf = assetProfile.confirmedFacts;
+  if (cf.product?.value?.trim()) {
+    return { label: cf.product.value.trim(), isConfirmedProduct: true };
+  }
+  if (cf.service?.value?.trim()) {
+    return { label: cf.service.value.trim(), isConfirmedProduct: false };
+  }
+  const cleanIdea = (userIdea || '')
+    .replace(/\/[a-z0-9_-]+/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (cleanIdea.length >= 3 && !isSyntheticSubjectName(cleanIdea)) {
+    return {
+      label: cleanIdea.length > 160 ? `${cleanIdea.slice(0, 157)}…` : cleanIdea,
+      isConfirmedProduct: false,
+    };
+  }
+  if (assetProfile.assets.length > 0 && !isSyntheticSubjectName(assetProfile.assets[0].fileName)) {
+    const cleanFileName = assetProfile.assets[0].fileName
+      .replace(/\.[a-z0-9]+$/i, '')
+      .replace(/[_-]+/g, ' ')
+      .trim();
+    if (cleanFileName.length >= 3) {
+      return {
+        label: cleanFileName,
+        isConfirmedProduct: false,
+      };
+    }
+  }
+  return { label: 'visual subject from the attached reference', isConfirmedProduct: false };
+}
+
+function derivePostReadyHeadlineFromIdea(
+  layoutBlueprint: TextSafeLayoutBlueprint,
+  userIdea?: string,
+): string {
+  const rawCandidate = layoutBlueprint.exactCopy.headline?.trim() || userIdea || '';
+  const cleaned = rawCandidate
+    .replace(/(?:^|\s)\/[a-z0-9_-]+/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(
+      /^(?:cria(?:r)?|gera(?:r)?|faz(?:er)?|prepara(?:r)?|quero|monte|montar)\s+(?:uma?\s+)?(?:arte|post|publica[çc][ãa]o|cartaz|an[úu]ncio|campanha|flyer|imagem)?\s*(?:\d+:\d+\s*)?(?:para\s+)?(?:promover\s+|divulgar\s+|anunciar\s+)?(?:o\s+|a\s+|os\s+|as\s+)?/i,
+      '',
+    )
+    .replace(/,\s*\d[\d.,\s]*(?:mt|mzn|meticais|usd|\$|€)\b/gi, '')
+    .replace(/[.!?]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (cleaned.length >= 3 && cleaned.length <= 76 && !isSyntheticSubjectName(cleaned)) {
+    return cleaned.toUpperCase();
+  }
+  return layoutBlueprint.exactCopy.headline?.trim() || '';
 }
 
 export function compilePromptWithModelAdapter(params: {
@@ -356,6 +311,7 @@ export function compilePromptWithModelAdapter(params: {
   creativeDirection: PulmaCreativeDirectionDoc;
   layoutBlueprint: TextSafeLayoutBlueprint;
   upgradedPromptInfo: UpgradedPromptInfo | null;
+  userIdea?: string;
 }): {
   targetAdapterId: string;
   targetAdapterName: string;
@@ -365,114 +321,220 @@ export function compilePromptWithModelAdapter(params: {
   assetRoleBindings: string[];
   executionNotesPtMz: string[];
 } {
-  const { adapterId, assetProfile, creativeDirection, layoutBlueprint } = params;
+  const { adapterId, assetProfile, creativeDirection, layoutBlueprint, userIdea } = params;
   const adapter = getModelAdapter(adapterId);
   const cf = assetProfile.confirmedFacts;
-  const subjectName = cf.product?.value || cf.service?.value || 'the supplied hero product';
+  const uninspectedSet = new Set(assetProfile.uninspectedAssetNames || []);
+  const { label: subjectLabel, isConfirmedProduct } = deriveHonestSubjectLabel(
+    assetProfile,
+    userIdea,
+  );
+  const needsLayout = layoutBlueprint.requiresLayoutBlueprint !== false;
+  const isPostReadyNativeText =
+    needsLayout &&
+    adapter.category === 'image' &&
+    layoutBlueprint.textProductionMode === 'model_native_text';
 
-  // Explicit binding per uploaded asset so model never confuses Source Material with Style Reference
+  // Explicit, honest binding per uploaded asset without fabricating uninspected packaging details
   const assetRoleBindings: string[] = assetProfile.assets.map((asset, idx) => {
-    const label = `Asset ${String.fromCharCode(65 + idx)} (${asset.fileName})`;
+    const label = `Reference ${String.fromCharCode(65 + idx)} (${asset.fileName})`;
     if (asset.usageMode === 'style_reference') {
-      return `${label} = AUTHORIZED VISUAL STYLE REFERENCE ONLY (lighting, colour mood, and atmosphere principles; do not copy its subject or brand).`;
+      return `${label}: authorized visual style reference only (lighting, color mood, and atmosphere; do not copy its subject or brand).`;
     }
     if (asset.category === 'BRAND_LOGO') {
-      return `${label} = ORIGINAL BRAND LOGO (preserve unchanged in external layout editor; do NOT regenerate or distort this mark via AI).`;
+      return `${label}: original brand logo (preserve exact logo geometry, proportions, and authentic brand colours cleanly in the top header corner without redrawing or distorting it).`;
     }
     if (asset.category === 'EXISTING_ADVERTISEMENT') {
-      return `${label} = FACTUAL SOURCE POSTER (extracted commercial facts only; strictly IGNORE its old background colours, layout, fonts, and graphic style).`;
+      return `${label}: factual source visual (reuse only verified information; ignore old background colours, layout, and styling).`;
     }
-    if (asset.category === 'PRICE_LIST' || asset.category === 'PRODUCT_CATALOG' || asset.category === 'CONTACT_INFORMATION' || asset.category === 'BUSINESS_DOCUMENT') {
-      return `${label} = FACTUAL COMMERCIAL DOCUMENT (verified copy/prices placed externally in layout stage; do NOT copy document look).`;
+    if (
+      asset.category === 'PRICE_LIST' ||
+      asset.category === 'PRODUCT_CATALOG' ||
+      asset.category === 'CONTACT_INFORMATION' ||
+      asset.category === 'BUSINESS_DOCUMENT'
+    ) {
+      return `${label}: factual reference document (render only the verified copy/prices cleanly in the poster typography; do not imitate the document layout).`;
     }
-    return `${label} = SOURCE PRODUCT / SUBJECT PHOTO (preserve exact identity, packaging, shape, colours, label, and proportions as the hero subject; IGNORE accidental photo background).`;
+    if (
+      asset.category === 'PRODUCT_IMAGE' &&
+      (isConfirmedProduct || (!uninspectedSet.has(asset.fileName) && asset.detectedPackagingTraits.length > 0))
+    ) {
+      return `${label}: source product photo (preserve exact identity, packaging, shape, colours, label, and proportions as the hero subject; replace accidental photo background).`;
+    }
+    return `${label}: uploaded source visual (preserve the real subject and visual intent of this attached image without inventing unverified packaging, labels, or details; ignore accidental background clutter).`;
   });
 
-  if (assetRoleBindings.length === 0) {
-    assetRoleBindings.push(
-      `No source image attached — compose original commercial visual centered on "${subjectName}".`,
-    );
+  const negItems = isPostReadyNativeText
+    ? [
+        'misspelled Portuguese words',
+        'garbled letters',
+        'invented prices or fake phone numbers',
+        'fake brand logos',
+        'watermarks',
+        ...(isConfirmedProduct ? ['distorted packaging', 'altered label geometry', 'duplicate products'] : []),
+        'cluttered typography overlapping the hero subject',
+        'plastic flat surfaces',
+      ]
+    : [
+        'invented text',
+        'garbled letters',
+        'fake logos',
+        'watermarks',
+        ...(isConfirmedProduct ? ['distorted packaging', 'altered label geometry', 'duplicate products'] : []),
+        ...(needsLayout ? ['cluttered background behind reserved text zones'] : ['visual clutter']),
+      ];
+  const negativePromptText = Array.from(new Set(negItems)).join(', ');
+
+  const dedupedPreservationRules = Array.from(
+    new Set(
+      creativeDirection.productAndLogoPreservationRules
+        .map((r) => r.trim())
+        .filter(Boolean),
+    ),
+  );
+
+  // Build integrated post-ready Portuguese typography & graphic layer directives (strictly factual)
+  const posterHeadline = isPostReadyNativeText
+    ? derivePostReadyHeadlineFromIdea(layoutBlueprint, userIdea)
+    : '';
+  const ec = layoutBlueprint.exactCopy;
+  const typographyLines: string[] = [];
+  const graphicElementLines: string[] = [];
+
+  if (isPostReadyNativeText) {
+    if (posterHeadline) {
+      typographyLines.push(
+        `Main headline in crisp, high-contrast Portuguese typography positioned in the upper focal band (${creativeDirection.typographySystem.displayStyle}): "${posterHeadline}".`,
+      );
+    }
+    if (ec.supportingLine) {
+      typographyLines.push(
+        `Supporting detail line rendered cleanly below the headline (${creativeDirection.typographySystem.supportingStyle}): "${ec.supportingLine}".`,
+      );
+    }
+    if (ec.priceDisplay) {
+      typographyLines.push(
+        `Prominent price callout rendered with crisp bold tabular numerals: "${ec.priceDisplay}".`,
+      );
+      graphicElementLines.push(
+        `High-contrast accent price badge (${creativeDirection.canvasColourSystem.accentHex}) framing "${ec.priceDisplay}" cleanly without covering the hero subject.`,
+      );
+    }
+    if (ec.promotionalBadge) {
+      graphicElementLines.push(
+        `Compact accent ribbon or pill badge reading "${ec.promotionalBadge}" placed near the upper headline.`,
+      );
+    }
+    if (ec.ctaText && ec.contactLine) {
+      typographyLines.push(
+        `Bottom call-to-action strip rendering exact verified text: "${ec.ctaText} · ${ec.contactLine}".`,
+      );
+      graphicElementLines.push(
+        `Clean grounded bottom CTA bar anchoring "${ec.ctaText}" and "${ec.contactLine}" with crisp legibility.`,
+      );
+    } else if (ec.contactLine) {
+      typographyLines.push(
+        `Grounded footer contact line rendering exact verified contact: "${ec.contactLine}".`,
+      );
+    }
+    if (ec.addressOrTerms) {
+      typographyLines.push(`Small discreet footer line: "${ec.addressOrTerms}".`);
+    }
+    if (cf.hasOriginalLogo) {
+      graphicElementLines.push(
+        'Preserve the supplied original brand logo cleanly in the top header corner with clear breathing margin; do not alter its shapes or colours.',
+      );
+    }
+    if (typographyLines.length === 0) {
+      typographyLines.push(
+        `Clean poster-grade Portuguese headline hierarchy (${creativeDirection.typographySystem.displayStyle}) matching the visual concept, with zero fabricated prices, addresses, or phone numbers.`,
+      );
+    }
   }
 
-  const negItems = [
-    'invented text',
-    'garbled letters',
-    'misspelled Portuguese words',
-    'fake logo',
-    'distorted packaging',
-    'altered label geometry',
-    'watermarks',
-    'duplicate products',
-    'cluttered background behind reserved text zones',
-  ];
-  const negativePromptText = negItems.join(', ');
-
   const sectionContent: Record<string, string> = {
-    deliverable: `Commercial advertising ${adapter.category === 'video' ? 'video sequence frame' : 'key visual'} in ${layoutBlueprint.aspectRatio} vertical/editorial format built on the PULMA "${creativeDirection.archetypeName}" art direction.`,
-    asset_roles: assetRoleBindings.join(' '),
-    product_preservation: [
-      `Hero subject: ${subjectName}.`,
-      ...creativeDirection.productAndLogoPreservationRules,
+    deliverable:
+      adapter.category === 'video'
+        ? `Commercial video frame (${layoutBlueprint.aspectRatio}) directed in the "${creativeDirection.archetypeName}" visual style.`
+        : isPostReadyNativeText
+          ? `Create a complete, ready-to-publish ${layoutBlueprint.aspectRatio} commercial social media poster directed in the "${creativeDirection.archetypeName}" visual style, combining photographic hero realism with crisp, fully integrated Portuguese typography and graphic hierarchy.`
+          : needsLayout
+            ? `Commercial key visual (${layoutBlueprint.aspectRatio}) directed in the "${creativeDirection.archetypeName}" visual style.`
+            : `Visual composition (${layoutBlueprint.aspectRatio}) directed in the "${creativeDirection.archetypeName}" visual style.`,
+    asset_roles: assetRoleBindings.length > 0 ? assetRoleBindings.join(' ') : '',
+    composition: needsLayout
+      ? `${creativeDirection.compositionArchitecture} Safe margins: ${layoutBlueprint.safeMargins}`
+      : creativeDirection.compositionArchitecture,
+    subject_direction: [
+      `Primary subject: ${subjectLabel}.`,
+      ...dedupedPreservationRules,
     ].join(' '),
-    composition: `${creativeDirection.compositionArchitecture} Safe margins: ${layoutBlueprint.safeMargins}`,
-    palette: `Studio canvas background ${creativeDirection.canvasColourSystem.primaryBgHex}, secondary support plane ${creativeDirection.canvasColourSystem.secondarySurfaceHex}, focal graphic accent ${creativeDirection.canvasColourSystem.accentHex}. Source style origin: ${creativeDirection.styleSource === 'explicit_user_style_reference' ? 'explicitly designated user style reference' : 'PULMA internal creative knowledge library'}.`,
+    text_and_typography: isPostReadyNativeText
+      ? typographyLines.join(' ')
+      : needsLayout
+        ? adapter.templateConfig.hybridTextZoneInstruction
+        : '',
+    graphic_elements: isPostReadyNativeText && graphicElementLines.length > 0
+      ? graphicElementLines.join(' ')
+      : '',
+    palette: `Background tone ${creativeDirection.canvasColourSystem.primaryBgHex}, secondary surface ${creativeDirection.canvasColourSystem.secondarySurfaceHex}, focal accent ${creativeDirection.canvasColourSystem.accentHex}. ${creativeDirection.canvasColourSystem.textContrastRule}`,
     lighting: creativeDirection.lightingAndPhotography,
-    motion_and_lighting: `Controlled commercial camera movement anchored on the hero subject, maintaining consistent directional lighting and texture fidelity. ${creativeDirection.lightingAndPhotography}`,
-    text_safe_zone: adapter.templateConfig.hybridTextZoneInstruction,
+    motion_and_lighting: `Controlled camera movement anchored on the primary subject with consistent directional lighting and material fidelity. ${creativeDirection.lightingAndPhotography}`,
+    text_safe_zone:
+      !isPostReadyNativeText && needsLayout ? adapter.templateConfig.hybridTextZoneInstruction : '',
+    final_output: isPostReadyNativeText
+      ? `A finished, agency-grade ${layoutBlueprint.aspectRatio} advertising visual ready to publish directly on social media, with crisp Portuguese spelling, authentic surface textures, grounded shadows, and zero invented prices, phone numbers, or synthetic watermarks.`
+      : '',
   };
 
   let promptText = '';
+  const activeSections = adapter.templateConfig.sectionOrder.filter(
+    (key) => Boolean(sectionContent[key]?.trim()),
+  );
+
   if (adapter.templateConfig.wrapperFormat === 'structured_blocks') {
-    const blocks = adapter.templateConfig.sectionOrder.map((key) => {
+    const blocks = activeSections.map((key) => {
       const heading = key.replace(/_/g, ' ').toUpperCase();
-      return `[${heading}]\n${sectionContent[key] || ''}`;
+      return `${heading}:\n${sectionContent[key]}`;
     });
     promptText = [
-      adapter.templateConfig.customHeaderTemplate || `TARGET MODEL: ${adapter.displayName.toUpperCase()} (${layoutBlueprint.aspectRatio})`,
+      adapter.templateConfig.customHeaderTemplate ||
+        `TARGET: ${adapter.displayName.toUpperCase()} (${layoutBlueprint.aspectRatio})`,
       ...blocks,
+      `NEGATIVE CONSTRAINTS:\n${negativePromptText}.`,
       adapter.templateConfig.customFooterTemplate || '',
     ]
       .filter(Boolean)
       .join('\n\n');
-  } else if (adapter.templateConfig.wrapperFormat === 'vector_trajectory') {
-    promptText = [
-      `[SUBJECT LOCK] ${sectionContent.product_preservation}`,
-      `[MOTION & LIGHTING VECTOR] ${sectionContent.motion_and_lighting}`,
-      `[COMPOSITION] ${sectionContent.composition}`,
-      `[TEXT-SAFE ZONE] ${sectionContent.text_safe_zone}`,
-    ].join('\n\n');
   } else {
-    const sentences = adapter.templateConfig.sectionOrder
-      .map((key) => sectionContent[key])
-      .filter(Boolean);
-    if (adapter.adapterId === 'midjourney-v7') {
-      promptText = `${sentences.join(' ')} --ar ${layoutBlueprint.aspectRatio} --no text, letters, logos, watermark, cluttered background`;
-    } else {
-      promptText = [
-        adapter.templateConfig.customHeaderTemplate || '',
-        ...sentences,
-        adapter.templateConfig.customFooterTemplate || '',
-      ]
-        .filter(Boolean)
-        .join('\n\n');
-    }
+    const paragraphs = activeSections.map((key) => sectionContent[key]).filter(Boolean);
+    promptText = [
+      adapter.templateConfig.customHeaderTemplate || '',
+      ...paragraphs,
+      adapter.templateConfig.customFooterTemplate || '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
   }
 
-  const executionNotesPtMz: string[] = [
-    adapter.honestCapabilityNotePtMz,
-    'Anexa primeiro o activo do produto real como sujeito principal antes de executar.',
-    cf.hasOriginalLogo
-      ? 'Não peças à IA para desenhar o logótipo: aplica o ficheiro original sobre a zona reservada no editor.'
-      : 'Aplica toda a copy exacta em português (Moçambique) sobre as zonas limpas usando o Mapa de Layout.',
-  ];
-  if (!adapter.supportedRatios.includes(layoutBlueprint.aspectRatio)) {
+  const executionNotesPtMz: string[] = [adapter.honestCapabilityNotePtMz];
+  if (assetProfile.assets.some((a) => a.usageMode === 'source_material')) {
     executionNotesPtMz.push(
-      `Atenção: ${adapter.displayName} declara suporte padrão para ${adapter.supportedRatios.join(', ')}. Confirma o suporte a ${layoutBlueprint.aspectRatio} antes de gerar.`,
+      'Anexa o teu material de origem na plataforma externa antes de executar o prompt.',
     );
   }
-  if (adapter.templateConfig.negativeDelivery === 'separate_channel') {
+  if (cf.hasOriginalLogo) {
     executionNotesPtMz.push(
-      'Cola o bloco de Restrições Negativas no campo dedicado da plataforma externa.',
+      'Se quiseres 100% de fidelidade vectorial no logótipo, podes também sobrepor o ficheiro original após gerar.',
+    );
+  } else if (isPostReadyNativeText) {
+    executionNotesPtMz.push(
+      'Prompt pronto a gerar uma arte completa para publicar directamente nas redes sociais.',
+    );
+  }
+  if (!adapter.supportedRatios.includes(layoutBlueprint.aspectRatio)) {
+    executionNotesPtMz.push(
+      `Nota: ${adapter.displayName} suporta por padrão ${adapter.supportedRatios.join(', ')}. Confirma o formato ${layoutBlueprint.aspectRatio} antes de gerar.`,
     );
   }
 

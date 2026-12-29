@@ -10,9 +10,10 @@ import {
 import type { VerifiedAssetProfile } from '../../src/schemas/assetIntelligenceSchema';
 import type { AspectRatioOption, VisualReferenceItem } from '../../src/types/pulma';
 import {
-  extractBase64MediaPart,
+  collectMediaPartsFromReferences,
   getGeminiRuntimeStatus,
   invokeGeminiStructured,
+  throwIfLiveGeminiFailed,
 } from './geminiRuntime';
 import { loadAnimationSkillPack } from './knowledge/skillRegistryLoader';
 import { getModelAdapter } from './adapters/modelAdapterRegistry';
@@ -146,11 +147,10 @@ export async function runAnimationEngineer(
   const skillPack = loadAnimationSkillPack(mode);
   const geminiStatus = getGeminiRuntimeStatus();
 
-  // Attempt genuine live Gemini multimodal call ONLY when configured
+  // Execute live Gemini multimodal call via central Interactions API when configured.
+  // Propagates explicit GeminiRuntimeError on failure (never silently falls back).
   if (geminiStatus.configured && input.useLiveApi !== false) {
-    const mediaParts = references
-      .map((r) => extractBase64MediaPart(r.dataUrl, `[${r.usageMode === 'style_reference' ? 'STYLE_REFERENCE' : 'SOURCE_MATERIAL'}] ${r.name}: ${r.description || ''}`))
-      .filter((p): p is NonNullable<typeof p> => Boolean(p));
+    const { mediaParts, unattachedBinaryAssetNames } = collectMediaPartsFromReferences(references);
 
     const liveRes = await invokeGeminiStructured({
       systemInstruction: skillPack.systemInstruction,
@@ -161,23 +161,39 @@ export async function runAnimationEngineer(
         input.assetProfile?.confirmedFacts.product?.value
           ? `Produto confirmado a preservar: ${input.assetProfile.confirmedFacts.product.value}`
           : '',
+        unattachedBinaryAssetNames.length > 0
+          ? `Aviso de transparência: estes ficheiros não tiveram conteúdo binário anexado (${unattachedBinaryAssetNames.join(', ')}) — não afirmes ter inspeccionado os seus frames/áudio.`
+          : '',
         'Devolve JSON válido correspondendo ao esquema AnimationDeliverableSchema.',
       ]
         .filter(Boolean)
         .join('\n\n'),
       mediaParts,
       schema: AnimationDeliverableSchema,
-      temperature: 0.3,
-    });
-
-    if (liveRes.ok) {
-      return {
-        ...liveRes.data,
+      postProcessJson: (parsed) => ({
+        ...parsed,
         skillFilesLoaded: skillPack.filesLoaded,
         executionMode: 'gemini_live_multimodal',
-        honestNoticePtMz: `Gerado via API Gemini (${liveRes.model}) aplicando ANIMATE.md v2.0.`,
-      };
+        honestNoticePtMz:
+          unattachedBinaryAssetNames.length > 0
+            ? `Gerado via API Gemini (${geminiStatus.model}) aplicando ANIMATE.md v2.0. Ficheiros sem conteúdo binário anexado não foram inspeccionados: ${unattachedBinaryAssetNames.join(', ')}.`
+            : `Gerado via API Gemini (${geminiStatus.model}) aplicando ANIMATE.md v2.0.`,
+      }),
+    });
+
+    if (!liveRes.ok) {
+      throwIfLiveGeminiFailed(liveRes);
     }
+
+    return {
+      ...liveRes.data,
+      skillFilesLoaded: skillPack.filesLoaded,
+      executionMode: 'gemini_live_multimodal',
+      honestNoticePtMz:
+        unattachedBinaryAssetNames.length > 0
+          ? `Gerado via API Gemini (${liveRes.model}) aplicando ANIMATE.md v2.0. Ficheiros sem conteúdo binário anexado não foram inspeccionados: ${unattachedBinaryAssetNames.join(', ')}.`
+          : `Gerado via API Gemini (${liveRes.model}) aplicando ANIMATE.md v2.0.`,
+    };
   }
 
   // Honest deterministic specialist compiler (ZERO fake AI vision claims)
@@ -416,10 +432,8 @@ export async function runAnimationEngineer(
 
   const honestNoticePtMz =
     !geminiStatus.configured && uninspectedMedia.length > 0
-      ? `Compilado pelo especialista determinístico (ANIMATE.md v2.0). A API Gemini não está configurada — os ficheiros multimédia (${uninspectedMedia.map((m) => m.name).join(', ')}) não tiveram pixéis/frames inspeccionados por IA. Adiciona uma breve descrição para maior precisão.`
-      : !geminiStatus.configured
-        ? 'Compilado pelo motor especialista determinístico aplicando ANIMATE.md v2.0 (GEMINI_API_KEY não configurada — sem execução LLM live).'
-        : 'Compilado pelo motor especialista determinístico aplicando ANIMATE.md v2.0.';
+      ? `O conteúdo visual de ${uninspectedMedia.map((m) => m.name).join(', ')} não foi inspeccionado automaticamente. Adiciona uma breve descrição para maior precisão.`
+      : '';
 
   return AnimationDeliverableSchema.parse({
     mode,

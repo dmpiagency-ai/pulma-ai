@@ -12,30 +12,19 @@ export function compileImageModelVariant(
   platform: ExternalPlatformCapability,
   format: string,
 ): string {
-  if (platform.id === 'midjourney-v7') {
-    const cleanNeg = spec.negativeConstraints
-      .replace(/[^\w\s,.-]/g, '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 8)
-      .join(', ');
-    return `${spec.requiredVisualChanges}. Preserving: ${spec.subjectPreservation}. ${spec.camera}. ${spec.composition}. ${spec.lighting}. ${spec.materials}. ${spec.quality} --ar ${format} --stylize 180${cleanNeg ? ` --no ${cleanNeg}` : ''}`;
-  }
-
-  if (platform.id === 'flux-pro') {
+  if (platform.id === 'gpt-image') {
     return [
-      `Detailed photographic composition in ${format} format.`,
+      `Detailed editorial composition in ${format} format.`,
       `Subject Integrity: ${spec.subjectPreservation}.`,
-      `Environment & Visual Transformation: ${spec.requiredVisualChanges}.`,
-      `Reference Allocation: ${spec.referenceImageRoles}.`,
+      `Visual Direction: ${spec.requiredVisualChanges}.`,
+      `Reference Roles: ${spec.referenceImageRoles}.`,
       `Optics & Framing: ${spec.camera}. ${spec.composition}.`,
-      `Lighting & Surface Physics: ${spec.lighting}. ${spec.materials}.`,
+      `Lighting & Materials: ${spec.lighting}. ${spec.materials}.`,
       `Finish: ${spec.quality}.`,
     ].join('\n\n');
   }
 
-  // Default: Nano Banana / Structured multi-reference prompt architecture
+  // Default: Gemini — Nano Banana structured multi-reference prompt architecture
   return [
     `[PLATAFORMA ALVO: ${platform.name.toUpperCase()} · FORMATO ${format}]`,
     '',

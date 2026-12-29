@@ -12,7 +12,7 @@ import { ALL_SHORTCUTS, resolveShortcutCommand } from '../../src/data/shortcutPa
  */
 async function main() {
   let passed = 0;
-  const total = 10;
+  const total = 12;
 
   async function runScenario(num: number, title: string, fn: () => Promise<string>) {
     try {
@@ -73,8 +73,9 @@ async function main() {
     assert.equal(res.valid, true);
     assert.ok(res.deliverable!.assetProfile.uninspectedAssetNames?.includes('frasco-perfume.png'));
     assert.equal(res.deliverable!.creativeDirection.styleSource, 'pulma_internal_knowledge');
-    assert.match(res.projectPatch?.honestExecutionNoticePtMz || '', /GEMINI_API_KEY|pixéis/i);
-    return 'Foto classificada como source_material | Aviso honesto emitido sobre pixéis não inspeccionados';
+    assert.match(res.projectPatch?.honestExecutionNoticePtMz || '', /visual|inspeccion/i);
+    assert.equal(/GEMINI_API_KEY|Compilador especialista/i.test(res.projectPatch?.honestExecutionNoticePtMz || ''), false);
+    return 'Foto classificada como source_material | Aviso honesto em linguagem clara (sem jargão técnico)';
   });
 
   // 3. Product photo + brand logo
@@ -192,11 +193,25 @@ async function main() {
     return `Prompt compilado com ${text.length} caracteres e zero termos spam`;
   });
 
-  // 7. Model destination adaptation & ANIMATE.md v2.0 routing for video
-  await runScenario(7, 'Adaptação por modelo externo e encaminhamento ANIMATE.md v2.0 para vídeo', async () => {
-    const imgMj = await runPulmaExecutionPipeline({
+  // 7. Model destination adaptation (3 official destinations) & ANIMATE.md v2.0 routing for video
+  await runScenario(7, 'Adaptação aos 3 destinos oficiais, selecção automática e ANIMATE.md v2.0 para vídeo', async () => {
+    const imgGpt = await runPulmaExecutionPipeline({
       projectId: 'audit-07a',
-      projectName: 'MJ Test',
+      projectName: 'ChatGPT Editorial Test',
+      specialistId: 'image-prompt',
+      objective: 'Editorial',
+      idea: 'Ilustração editorial minimalista para capa de revista de design em Maputo',
+      format: '4:5',
+      useLiveApi: false,
+    });
+    assert.equal(imgGpt.valid, true);
+    assert.equal(imgGpt.projectPatch?.platformId, 'gpt-image');
+    assert.equal(imgGpt.deliverable!.compiledPrompt.targetAdapterId, 'gpt-image');
+    assert.equal(imgGpt.deliverable!.compiledPrompt.promptText.includes('--ar'), false);
+
+    const imgLegacy = await runPulmaExecutionPipeline({
+      projectId: 'audit-07b',
+      projectName: 'Legacy Adapter Normalization',
       specialistId: 'image-prompt',
       objective: 'Anúncio',
       idea: 'Frasco de perfume artesanal em vidro âmbar',
@@ -204,10 +219,12 @@ async function main() {
       format: '4:5',
       useLiveApi: false,
     });
-    assert.match(imgMj.deliverable!.compiledPrompt.promptText, /--ar\s+4:5/);
+    assert.equal(imgLegacy.projectPatch?.platformId, 'nano-banana');
+    assert.equal(imgLegacy.deliverable!.compiledPrompt.targetAdapterId, 'nano-banana');
+    assert.equal(imgLegacy.deliverable!.compiledPrompt.targetAdapterName, 'Gemini — Nano Banana');
 
     const vidFlow = await runPulmaExecutionPipeline({
-      projectId: 'audit-07b',
+      projectId: 'audit-07c',
       projectName: 'Vídeo Stop Motion',
       specialistId: 'video-direction',
       objective: 'Anúncio stop-motion',
@@ -217,13 +234,14 @@ async function main() {
       useLiveApi: false,
     });
     assert.equal(vidFlow.projectPatch?.routedCapability, 'animation-engineering');
+    assert.equal(vidFlow.projectPatch?.platformId, 'google-flow-veo');
     assert.ok(vidFlow.projectPatch?.animationDeliverable);
     assert.equal(vidFlow.projectPatch!.animationDeliverable!.medium, 'stop_motion');
     assert.ok(vidFlow.projectPatch!.animationDeliverable!.timecodedBeats.length >= 3);
     assert.ok(
       vidFlow.projectPatch!.animationDeliverable!.skillFilesLoaded.some((f) => f.includes('ANIMATE.md')),
     );
-    return `Midjourney --ar ok | Vídeo roteado para ANIMATE.md v2.0 (${vidFlow.projectPatch!.animationDeliverable!.timecodedBeats.length} beats)`;
+    return `Auto-select ChatGPT Images ok | Legacy midjourney-v7 -> Gemini — Nano Banana | Vídeo -> Google Flow — Veo (${vidFlow.projectPatch!.animationDeliverable!.timecodedBeats.length} beats)`;
   });
 
   // 8 & 9. Real projects & real history endpoints (zero fabricated demo records)
@@ -294,11 +312,60 @@ async function main() {
       assert.ok(health.capabilityMatrix.some((c) => c.status === 'NOT_IMPLEMENTED'));
       return `Gemini=${health.gemini.status} | ${skills.length}/4 skills operacionais no runtime`;
     });
+
+    // 11. Active destination catalogue strictly limited to the 3 official platforms
+    await runScenario(11, 'Catálogo activo restrito aos 3 destinos oficiais (sem Kling, Midjourney, Runway, Flux, Seedance, Meta AI)', async () => {
+      const resp = await fetch(`${baseUrl}/api/adapters`);
+      const data = (await resp.json()) as {
+        adapters: Array<{ adapterId: string; displayName: string; mediaType: string }>;
+      };
+      const ids = data.adapters.map((a) => a.adapterId).sort();
+      assert.deepEqual(ids, ['google-flow-veo', 'gpt-image', 'nano-banana']);
+      const removed = ['kling-ai', 'midjourney-v7', 'runway-gen3', 'flux-pro', 'seedance', 'meta-ai'];
+      for (const rem of removed) {
+        assert.equal(ids.includes(rem), false, `Removed destination ${rem} still present in /api/adapters`);
+      }
+      return `3 destinos activos: ${data.adapters.map((a) => a.displayName).join(' | ')}`;
+    });
+
+    // 12. Clean prompt quality without generic filler or fabricated bottle/placeholders
+    await runScenario(12, 'Prompt sem "the supplied hero product", sem garrafa falsa e sem [INSERIR ...] não pedidos', async () => {
+      const res = await runPulmaExecutionPipeline({
+        projectId: 'audit-12',
+        projectName: '2027 Metas',
+        specialistId: 'image-prompt',
+        objective: 'Visual',
+        idea: 'Imagem editorial motivacional para 2027: Novas Metas, Novas Conquistas.',
+        references: [
+          {
+            id: 'r-2027',
+            name: '2027_ Novas Metas, Novas Conquistas.png',
+            dataUrl: 'data:image/png;base64,EEEE',
+            role: 'product_reference',
+            usageMode: 'source_material',
+            mediaKind: 'image',
+            description: '',
+            extractedColors: [],
+            contrastLabel: '',
+            aspectLabel: '4:5',
+          },
+        ],
+        useLiveApi: false,
+      });
+      assert.equal(res.valid, true);
+      const p = res.deliverable!.compiledPrompt.promptText;
+      assert.equal(/the supplied hero product/i.test(p), false);
+      assert.equal(/o produto\/serviço principal do utilizador/i.test(p), false);
+      assert.equal(/bottle|packshot/i.test(p), false);
+      assert.equal(/\[INSERIR\s+/i.test(p), false);
+      assert.equal(res.deliverable!.layoutBlueprint.requiresLayoutBlueprint, false);
+      return 'Prompt limpo, específico e sem conteúdo inventado';
+    });
   } finally {
     server.close();
   }
 
-  console.log(`\n=== RESUMO CLEANUP AUDIT TESTS (PHASE 10): ${passed}/${total} ===`);
+  console.log(`\n=== RESUMO CLEANUP AUDIT TESTS (PHASE 3): ${passed}/${total} ===`);
   if (passed !== total) {
     process.exit(1);
   }

@@ -13,11 +13,7 @@ import { buildGlobalContinuityDoc, buildStoryboardScenes } from './storyboardEng
 import { getVerifiedCapabilities } from './adapters/capabilityRegistry';
 import { compileGoogleFlowVeoVideoPrompt } from './adapters/googleFlowVeoAdapter';
 import { compileNanoBananaImagePrompt } from './adapters/nanoBananaAdapter';
-import { compileKlingVideoPrompt } from './adapters/klingAdapter';
-import {
-  compileConfigurableImagePrompt,
-  compileConfigurableVideoPrompt,
-} from './adapters/configurablePlatformAdapter';
+import { compileChatGptImagePrompt } from './adapters/chatGptImageAdapter';
 import { runQualityControlEngine } from './qualityControl';
 
 export interface VideoDirectorInput {
@@ -48,8 +44,8 @@ export async function runPulmaVideoDirector(input: VideoDirectorInput): Promise<
   const references = input.references ?? [];
   const format: AspectRatioOption = input.format ?? '9:16';
   const mode = resolveVideoDirectorMode(input.frontendSpecialistId, input.intention);
-  const primaryPlatformId = input.primaryPlatformId || 'google-flow-veo';
-  const primaryCap = getVerifiedCapabilities(primaryPlatformId, primaryPlatformId, 'video');
+  const primaryCap = getVerifiedCapabilities(input.primaryPlatformId || 'google-flow-veo', undefined, 'video');
+  const primaryPlatformId = primaryCap.platformId;
   const sceneCount = Math.max(2, Math.min(8, input.sceneCount ?? 4));
   const totalDurationSec = Math.max(4, Math.min(60, input.durationSec ?? sceneCount * 4));
 
@@ -121,7 +117,7 @@ export async function runPulmaVideoDirector(input: VideoDirectorInput): Promise<
       (mode === 'stop_motion' ? '/media/spec-stopmotion.png' : mode === 'motion_design' ? '/media/spec-motion.png' : '/media/spec-video.png'),
   });
 
-  // STAGE 5: Model-Specific Adapters (Google Flow / Veo, Nano Banana, Kling + primary custom if any)
+  // STAGE 5: Active Model-Specific Adapters ONLY (Google Flow — Veo, Gemini — Nano Banana, ChatGPT Images)
   const nanoBananaCap = getVerifiedCapabilities('nano-banana');
   const nanoBananaImagePrompts = sceneList.map((scene) =>
     compileNanoBananaImagePrompt({
@@ -133,9 +129,9 @@ export async function runPulmaVideoDirector(input: VideoDirectorInput): Promise<
     }),
   );
 
-  const veoCap = getVerifiedCapabilities('google-flow-veo');
-  const veoVideoPrompts = sceneList.map((scene) =>
-    compileGoogleFlowVeoVideoPrompt({
+  const gptImageCap = getVerifiedCapabilities('gpt-image');
+  const gptImagePrompts = sceneList.map((scene) =>
+    compileChatGptImagePrompt({
       scene,
       aspectRatio: format,
       visualDNA,
@@ -144,9 +140,9 @@ export async function runPulmaVideoDirector(input: VideoDirectorInput): Promise<
     }),
   );
 
-  const klingCap = getVerifiedCapabilities('kling-ai');
-  const klingVideoPrompts = sceneList.map((scene) =>
-    compileKlingVideoPrompt({
+  const veoCap = getVerifiedCapabilities('google-flow-veo');
+  const veoVideoPrompts = sceneList.map((scene) =>
+    compileGoogleFlowVeoVideoPrompt({
       scene,
       aspectRatio: format,
       visualDNA,
@@ -191,88 +187,24 @@ export async function runPulmaVideoDirector(input: VideoDirectorInput): Promise<
       imagePrompts: nanoBananaImagePrompts,
       videoPrompts: [],
     },
-    'kling-ai': {
-      platformId: klingCap.platformId,
-      platformName: klingCap.platformName,
-      category: 'video',
+    'gpt-image': {
+      platformId: gptImageCap.platformId,
+      platformName: gptImageCap.platformName,
+      category: 'image',
       verifiedCapabilities: {
-        supportedRatios: klingCap.supportedRatios,
-        maxDurationSec: klingCap.maxDurationSec,
-        supportsNegativePrompt: klingCap.supportsNegativePrompt,
-        supportsKeyframeReference: klingCap.supportsKeyframeReference,
-        supportsStartEndFrames: klingCap.supportsStartEndFrames,
-        supportsAudioCues: klingCap.supportsAudioCues,
-        verificationNote: klingCap.verificationNote,
+        supportedRatios: gptImageCap.supportedRatios,
+        supportsNegativePrompt: gptImageCap.supportsNegativePrompt,
+        supportsKeyframeReference: gptImageCap.supportsKeyframeReference,
+        supportsStartEndFrames: gptImageCap.supportsStartEndFrames,
+        supportsAudioCues: gptImageCap.supportsAudioCues,
+        verificationNote: gptImageCap.verificationNote,
       },
-      syntaxRulesApplied: klingCap.syntaxRules,
-      executionSequence: klingCap.executionSequence,
-      imagePrompts: nanoBananaImagePrompts,
-      videoPrompts: klingVideoPrompts,
+      syntaxRulesApplied: gptImageCap.syntaxRules,
+      executionSequence: gptImageCap.executionSequence,
+      imagePrompts: gptImagePrompts,
+      videoPrompts: [],
     },
   };
-
-  if (!modelSpecificInstructions[primaryPlatformId]) {
-    if (primaryCap.category === 'image') {
-      const customImgs = sceneList.map((scene) =>
-        compileConfigurableImagePrompt({
-          platformId: primaryPlatformId,
-          platformName: primaryCap.platformName,
-          scene,
-          aspectRatio: format,
-          visualDNA,
-          continuity: globalContinuity,
-          stopMotionSpec,
-        }),
-      );
-      modelSpecificInstructions[primaryPlatformId] = {
-        platformId: primaryPlatformId,
-        platformName: primaryCap.platformName,
-        category: 'image',
-        verifiedCapabilities: {
-          supportedRatios: primaryCap.supportedRatios,
-          supportsNegativePrompt: primaryCap.supportsNegativePrompt,
-          supportsKeyframeReference: primaryCap.supportsKeyframeReference,
-          supportsStartEndFrames: primaryCap.supportsStartEndFrames,
-          supportsAudioCues: primaryCap.supportsAudioCues,
-          verificationNote: primaryCap.verificationNote,
-        },
-        syntaxRulesApplied: primaryCap.syntaxRules,
-        executionSequence: primaryCap.executionSequence,
-        imagePrompts: customImgs,
-        videoPrompts: [],
-      };
-    } else {
-      const customVids = sceneList.map((scene) =>
-        compileConfigurableVideoPrompt({
-          platformId: primaryPlatformId,
-          platformName: primaryCap.platformName,
-          scene,
-          aspectRatio: format,
-          visualDNA,
-          continuity: globalContinuity,
-          stopMotionSpec,
-        }),
-      );
-      modelSpecificInstructions[primaryPlatformId] = {
-        platformId: primaryPlatformId,
-        platformName: primaryCap.platformName,
-        category: 'video',
-        verifiedCapabilities: {
-          supportedRatios: primaryCap.supportedRatios,
-          maxDurationSec: primaryCap.maxDurationSec,
-          supportsNegativePrompt: primaryCap.supportsNegativePrompt,
-          supportsKeyframeReference: primaryCap.supportsKeyframeReference,
-          supportsStartEndFrames: primaryCap.supportsStartEndFrames,
-          supportsAudioCues: primaryCap.supportsAudioCues,
-          verificationNote: primaryCap.verificationNote,
-        },
-        syntaxRulesApplied: primaryCap.syntaxRules,
-        executionSequence: primaryCap.executionSequence,
-        imagePrompts: nanoBananaImagePrompts,
-        videoPrompts: customVids,
-      };
-    }
-  }
 
   const primaryVideoPrompts =
     modelSpecificInstructions[primaryPlatformId]?.videoPrompts.length

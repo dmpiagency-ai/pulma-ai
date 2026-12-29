@@ -9,9 +9,12 @@ import {
 } from '../../src/schemas/videoDirectorSchema';
 import type { VisualReferenceItem } from '../../src/types/pulma';
 import { sanitizeVaguePhrases } from './creativeBriefEngine';
-
-const GEMINI_API_URL =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+import {
+  collectMediaPartsFromReferences,
+  getGeminiRuntimeStatus,
+  invokeGeminiStructured,
+  throwIfLiveGeminiFailed,
+} from './geminiRuntime';
 
 function pickPalette(references: VisualReferenceItem[]): {
   dominant: Array<{ hex: string; nome: string }>;
@@ -194,96 +197,68 @@ export async function analyzeReferencesForVideoDirector(input: {
     };
   });
 
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (apiKey && input.useLiveApi !== false) {
-    try {
-      const parts: Array<Record<string, unknown>> = [
-        {
-          text: [
-            'És o motor de análise multimodal do PULMA VIDEO DIRECTOR.',
-            'Analisa cada imagem de referência de forma independente segundo o seu papel atribuído e depois sintetiza um ADN Visual unificado e ORIGINAL (nunca instruas a copiar literalmente a composição de uma referência).',
-            'Responde EXCLUSIVAMENTE em JSON válido em Português de Moçambique (pt-MZ) correspondendo ao esquema abaixo.',
-            `Modo de produção: ${input.mode}`,
-            `Objectivo: ${input.objective}`,
-            `Intenção criativa: ${input.intention}`,
-            input.referenceUrl ? `URL de apoio: ${input.referenceUrl}` : '',
-            perReferenceAnalyses.length > 0
-              ? `Referências fornecidas:\n${perReferenceAnalyses.map((r, i) => `${i + 1}. id=${r.referenceId} role=${r.role} (${r.roleLabel}) file=${r.fileName}`).join('\n')}`
-              : 'Sem imagens carregadas — sintetiza a partir da intenção e do modo técnico.',
-            JSON.stringify({
-              subjectIdentity: '',
-              visualStyle: '',
-              composition: '',
-              cameraDirection: '',
-              lighting: '',
-              colourPalette: {
-                dominant: [{ hex: '#0D0E10', nome: '' }],
-                secondary: [{ hex: '#FF681C', nome: '' }],
-                contrastRatio: '',
-                chromaticRelationships: '',
-                backgroundTreatment: '',
-              },
-              materials: '',
-              environment: '',
-              animationLanguage: '',
-              typographyDirection: '',
-              continuityRules: ['', ''],
-              preservationConstraints: [''],
-              perReferenceAnalyses,
-              approved: false,
-              analysisSource: 'gemini_multimodal',
-            }),
-          ]
-            .filter(Boolean)
-            .join('\n\n'),
+  const runtime = getGeminiRuntimeStatus();
+  if (runtime.configured && input.useLiveApi !== false) {
+    const { mediaParts } = collectMediaPartsFromReferences(input.references);
+    const systemInstruction = [
+      'És o motor de análise multimodal do PULMA VIDEO DIRECTOR.',
+      'Analisa cada imagem de referência de forma independente segundo o seu papel atribuído e depois sintetiza um ADN Visual unificado e ORIGINAL (nunca instruas a copiar literalmente a composição de uma referência).',
+      'REGRA ARQUITECTURAL CRÍTICA: activos com usageMode="source_material" são apenas fonte factual de preservação — NUNCA extraias cores de fundo, paleta ou estilo estético deles.',
+      'Responde EXCLUSIVAMENTE em JSON válido em Português de Moçambique (pt-MZ) correspondendo ao esquema StructuredVisualDNASchema.',
+    ].join('\n');
+
+    const userPrompt = [
+      `Modo de produção: ${input.mode}`,
+      `Objectivo: ${input.objective}`,
+      `Intenção criativa: ${input.intention}`,
+      input.referenceUrl ? `URL de apoio: ${input.referenceUrl}` : '',
+      perReferenceAnalyses.length > 0
+        ? `Referências fornecidas:\n${perReferenceAnalyses.map((r, i) => `${i + 1}. id=${r.referenceId} role=${r.role} (${r.roleLabel}) file=${r.fileName}`).join('\n')}`
+        : 'Sem imagens carregadas — sintetiza a partir da intenção e do modo técnico.',
+      JSON.stringify({
+        subjectIdentity: '',
+        visualStyle: '',
+        composition: '',
+        cameraDirection: '',
+        lighting: '',
+        colourPalette: {
+          dominant: [{ hex: '#0D0E10', nome: '' }],
+          secondary: [{ hex: '#FF681C', nome: '' }],
+          contrastRatio: '',
+          chromaticRelationships: '',
+          backgroundTreatment: '',
         },
-      ];
+        materials: '',
+        environment: '',
+        animationLanguage: '',
+        typographyDirection: '',
+        continuityRules: ['', ''],
+        preservationConstraints: [''],
+        perReferenceAnalyses,
+        approved: false,
+        analysisSource: 'gemini_multimodal',
+      }),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
 
-      for (const ref of input.references.slice(0, 5)) {
-        if (ref.dataUrl?.startsWith('data:image/')) {
-          const match = ref.dataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
-          if (match) {
-            parts.push({
-              inlineData: {
-                mimeType: match[1],
-                data: match[2],
-              },
-            });
-          }
-        }
-      }
+    const liveRes = await invokeGeminiStructured({
+      systemInstruction,
+      userPrompt,
+      mediaParts: mediaParts.slice(0, 5),
+      schema: StructuredVisualDNASchema,
+      postProcessJson: (parsed) => ({
+        ...parsed,
+        approved: false,
+        analysisSource: 'gemini_multimodal',
+      }),
+    });
 
-      const resp = await fetch(`${GEMINI_API_URL}?key=${encodeURIComponent(apiKey)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts }],
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.3,
-          },
-        }),
-      });
-
-      if (resp.ok) {
-        const data = (await resp.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        };
-        const raw = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (raw) {
-          const parsed = StructuredVisualDNASchema.safeParse({
-            ...JSON.parse(raw),
-            approved: false,
-            analysisSource: 'gemini_multimodal',
-          });
-          if (parsed.success) {
-            return parsed.data;
-          }
-        }
-      }
-    } catch {
-      // Fall back cleanly to honest deterministic engine
+    if (!liveRes.ok) {
+      throwIfLiveGeminiFailed(liveRes);
     }
+
+    return liveRes.data;
   }
 
   const hasSubjectRef = perReferenceAnalyses.some((r) => r.role === 'subject_identity');

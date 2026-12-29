@@ -78,7 +78,7 @@ export function DevBenchmarkPage() {
   const [runningId, setRunningId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<string>('Todos');
-  const [adapterView, setAdapterView] = useState<'google-flow-veo' | 'nano-banana' | 'kling-ai'>('google-flow-veo');
+  const [adapterView, setAdapterView] = useState<'google-flow-veo' | 'nano-banana' | 'gpt-image'>('google-flow-veo');
   const [reviewerName, setReviewerName] = useState('Director Criativo');
   const [verdict, setVerdict] = useState<FeedbackEntry['verdict']>('aprovado');
   const [rating, setRating] = useState(4);
@@ -434,7 +434,7 @@ export function DevBenchmarkPage() {
                       {/* Model Adapter Diff Viewer */}
                       <div className="overflow-hidden rounded-2xl border border-[#303238] bg-[#0D0E10]">
                         <div className="flex flex-wrap gap-1.5 border-b border-[#303238] bg-[#151619] p-2.5">
-                          {(['google-flow-veo', 'nano-banana', 'kling-ai'] as const).map((m) => (
+                          {(['google-flow-veo', 'nano-banana', 'gpt-image'] as const).map((m) => (
                             <button
                               key={m}
                               type="button"
@@ -448,9 +448,9 @@ export function DevBenchmarkPage() {
                           ))}
                         </div>
                         <pre className="pulma-mono max-h-64 overflow-y-auto whitespace-pre-wrap p-3.5 text-[11px] leading-relaxed text-[#F6F6F4]/90">
-                          {adapterView === 'nano-banana'
-                            ? selectedResult.deliverable.modelSpecificInstructions['nano-banana']?.imagePrompts[0]?.compiledPrompt
-                            : selectedResult.deliverable.modelSpecificInstructions[adapterView]?.videoPrompts[0]?.compiledPrompt}
+                          {adapterView === 'google-flow-veo'
+                            ? selectedResult.deliverable.modelSpecificInstructions['google-flow-veo']?.videoPrompts[0]?.compiledPrompt
+                            : selectedResult.deliverable.modelSpecificInstructions[adapterView]?.imagePrompts[0]?.compiledPrompt}
                         </pre>
                       </div>
                     </>

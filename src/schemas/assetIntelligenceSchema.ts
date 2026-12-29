@@ -124,9 +124,10 @@ export const VerifiedAssetProfileSchema = z.object({
 export type VerifiedAssetProfile = z.infer<typeof VerifiedAssetProfileSchema>;
 
 export const TextSafeLayoutBlueprintSchema = z.object({
+  requiresLayoutBlueprint: z.boolean().optional(),
   textProductionMode: z.enum(['hybrid_artwork_typesetting', 'model_native_text']),
   modeRationalePtMz: z.string().min(1),
-  aspectRatio: z.enum(['9:16', '4:5', '1:1', '16:9']),
+  aspectRatio: z.enum(['1:1', '4:5', '9:16', '3:4', '16:9', '4:3', '3:2', '2:3', '21:9']),
   safeMargins: z.string().min(1),
   editableLogoPreservationRule: z.string().min(1),
   zones: z.object({
@@ -138,11 +139,11 @@ export const TextSafeLayoutBlueprintSchema = z.object({
     footerAndTermsZone: z.string().min(1),
   }),
   exactCopy: z.object({
-    headline: z.string().min(1),
+    headline: z.string(),
     supportingLine: z.string(),
     priceDisplay: z.string(),
     promotionalBadge: z.string(),
-    ctaText: z.string().min(1),
+    ctaText: z.string(),
     contactLine: z.string(),
     addressOrTerms: z.string(),
   }),

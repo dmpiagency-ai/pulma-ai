@@ -227,10 +227,23 @@ export function resolveVreRoutingDecision(input: VreRoutingInput): VreRoutingDec
     };
   }
 
-  // Rule 2: Explicit request to reconstruct an existing advertisement -> RECREATE
+  // Rule 2: Explicit request to reconstruct an existing advertisement -> RECREATE,
+  // OR an image-only submission with completely empty text & no commercial OCR/description
+  // (dropping an image alone means the user wants the visual-reverse-engineering skill applied to it).
+  const isImageOnlyWithoutCommercialText =
+    hasAnyRef &&
+    !input.idea.trim() &&
+    references.every(
+      (r) =>
+        (r.mediaKind === 'image' || /\.(png|jpe?g|webp|gif|avif|heic|heif)$/i.test(r.name)) &&
+        !r.ocrTextHint?.trim() &&
+        !r.description?.trim(),
+    );
   if (
     hasAnyRef &&
-    (RECREATE_REGEX.test(input.idea) || input.specialistId === 'visual-reverse-engineering')
+    (RECREATE_REGEX.test(input.idea) ||
+      input.specialistId === 'visual-reverse-engineering' ||
+      isImageOnlyWithoutCommercialText)
   ) {
     const strat = resolveVreOutputStrategy({
       mode: 'RECREATE',
@@ -244,7 +257,9 @@ export function resolveVreRoutingDecision(input: VreRoutingInput): VreRoutingDec
       mode: 'RECREATE',
       ...strat,
       ruleMatched: 'rule_2_recreate',
-      reasonPtMz: 'Pedido explícito de reconstrução fiel (engenharia reversa visual).',
+      reasonPtMz: isImageOnlyWithoutCommercialText
+        ? 'Imagem enviada sem texto comercial — encaminhada para a skill Engenharia Reversa Visual (RECREATE).'
+        : 'Pedido explícito de reconstrução fiel (engenharia reversa visual).',
     };
   }
 

@@ -17,7 +17,12 @@ export function compileGoogleFlowVeoVideoPrompt(params: {
 }): EngineeredVideoPrompt {
   const { scene, aspectRatio, visualDNA, continuity, stopMotionSpec } = params;
   const cap = getVerifiedCapabilities('google-flow-veo');
-  const effectiveRatio = cap.supportedRatios.includes(aspectRatio) ? aspectRatio : aspectRatio === '4:5' ? '9:16' : '16:9';
+  const portraitRatios = ['4:5', '3:4', '2:3', '9:16'];
+  const effectiveRatio = cap.supportedRatios.includes(aspectRatio)
+    ? aspectRatio
+    : portraitRatios.includes(aspectRatio)
+      ? '9:16'
+      : '16:9';
   const durationSec = Math.min(cap.maxDurationSec ?? 8, scene.durationSec);
 
   const negative = [

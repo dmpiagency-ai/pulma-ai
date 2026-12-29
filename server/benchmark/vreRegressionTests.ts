@@ -359,10 +359,10 @@ async function main() {
     },
   );
 
-  // 6. Generator Adaptation & Strategy Separation (Phase 4)
+  // 6. Generator Adaptation & Strategy Separation (3 Active Destinations)
   await runCase(
     'VRE-06',
-    'Adaptação multi-modelo (Nano Banana autónomo vs edição, Midjourney, Flux, GPT Image, Meta AI)',
+    'Adaptação para os 3 destinos oficiais (Gemini — Nano Banana autónomo vs edição, ChatGPT Images, Google Flow — Veo)',
     async () => {
       const ref = makeRef({
         id: 'adap-ref',
@@ -388,20 +388,6 @@ async function main() {
         references: [ref],
         useLiveApi: false,
       });
-      const mj = await runVisualReverseEngineering({
-        instruction: 'Recriar poster fashion',
-        mode: 'RECREATE',
-        targetAdapterId: 'midjourney-v7',
-        references: [ref],
-        useLiveApi: false,
-      });
-      const flux = await runVisualReverseEngineering({
-        instruction: 'Recriar poster fashion',
-        mode: 'RECREATE',
-        targetAdapterId: 'flux-pro',
-        references: [ref],
-        useLiveApi: false,
-      });
       const gpt = await runVisualReverseEngineering({
         instruction: 'Recriar poster fashion',
         mode: 'RECREATE',
@@ -409,29 +395,25 @@ async function main() {
         references: [ref],
         useLiveApi: false,
       });
-      const meta = await runVisualReverseEngineering({
-        instruction: 'Recriar poster fashion',
+      const veo = await runVisualReverseEngineering({
+        instruction: 'Animar este poster fashion',
         mode: 'RECREATE',
-        targetAdapterId: 'meta-ai',
+        targetAdapterId: 'google-flow-veo',
         references: [ref],
         useLiveApi: false,
       });
 
       assert.equal(nbAuto.deliverable!.generatorAdaptation!.adapterFamily, 'nano_banana_multimodal');
       assert.equal(nbEdit.deliverable!.generatorAdaptation!.adapterFamily, 'attached_image_edit');
-      assert.equal(mj.deliverable!.generatorAdaptation!.adapterFamily, 'midjourney_params');
-      assert.match(mj.deliverable!.generatorAdaptation!.deliveredPrompt, /--ar\s+3:4/);
-      assert.match(mj.deliverable!.generatorAdaptation!.deliveredPrompt, /--no\s+/);
-      assert.equal(flux.deliverable!.generatorAdaptation!.adapterFamily, 'sdxl_flux_split');
-      assert.equal(flux.deliverable!.generatorAdaptation!.deliveredPrompt.includes('NEGATIVE CONSTRAINTS:'), false);
+      assert.equal(gpt.deliverable!.generatorAdaptation!.adapterFamily, 'universal_natural');
       assert.equal(gpt.deliverable!.generatorAdaptation!.deliveredPrompt.includes('--ar'), false);
-      assert.equal(meta.deliverable!.generatorAdaptation!.deliveredPrompt.includes('--ar'), false);
+      assert.equal(veo.deliverable!.generatorAdaptation!.deliveredPrompt.includes('--ar'), false);
       assert.notEqual(
         nbAuto.deliverable!.generatorAdaptation!.deliveredPrompt,
         nbEdit.deliverable!.generatorAdaptation!.deliveredPrompt,
       );
 
-      return '6 variantes distintas validadas sem inventar parâmetros nem reduzir a "preserve everything"';
+      return '4 variantes oficiais validadas (Nano Banana autónomo/edição, ChatGPT Images, Google Flow — Veo) sem parâmetros obsoletos';
     },
   );
 

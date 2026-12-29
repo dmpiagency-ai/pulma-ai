@@ -12,11 +12,16 @@
     "test:separation": "tsx server/benchmark/assetSeparationTests.ts",
     "test:vre": "tsx server/benchmark/vreRegressionTests.ts",
     "test:shortcuts": "tsx server/benchmark/shortcutPacksTests.ts",
-    "test:audit": "tsx server/benchmark/cleanupAuditTests.ts"
+    "test:audit": "tsx server/benchmark/cleanupAuditTests.ts",
+    "test:gemini": "tsx server/benchmark/geminiRuntimeTests.ts"
   },
   "dependencies": {
+    "@google/genai": "^3.12.0",
+    "@types/multer": "^2.3.0",
     "express": "^5.1.0",
     "lucide-react": "^0.511.0",
+    "motion": "^15.0.3",
+    "multer": "^2.5.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.6.1",

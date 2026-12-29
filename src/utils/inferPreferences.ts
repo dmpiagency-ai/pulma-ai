@@ -102,7 +102,10 @@ export function inferPreferences(params: {
   }
 
   let format: AspectRatioOption;
-  if (params.formatParam && ['9:16', '4:5', '1:1', '16:9'].includes(params.formatParam)) {
+  if (
+    params.formatParam &&
+    ['1:1', '4:5', '9:16', '3:4', '16:9', '4:3', '3:2', '2:3', '21:9'].includes(params.formatParam)
+  ) {
     format = params.formatParam;
   } else if (detectedStyle === 'cinematico') {
     format = '16:9';

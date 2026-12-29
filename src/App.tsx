@@ -1,4 +1,6 @@
+/// <reference types="vite/client" />
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { MotionConfig } from 'motion/react';
 import { PulmaProvider, usePulma } from './context/PulmaContext';
 import { AppShell } from './components/layout/AppShell';
 import { WelcomePage } from './pages/WelcomePage';
@@ -24,9 +26,10 @@ function RootRoute() {
 
 export function App() {
   return (
-    <PulmaProvider>
-      <BrowserRouter>
-        <Routes>
+    <MotionConfig reducedMotion="user">
+      <PulmaProvider>
+        <BrowserRouter>
+          <Routes>
           <Route path="/boas-vindas" element={<WelcomePage />} />
           <Route path="/" element={<RootRoute />} />
           <Route
@@ -86,18 +89,21 @@ export function App() {
             }
           />
           <Route path="/perfil" element={<Navigate to="/definicoes" replace />} />
-          <Route
-            path="/dev/benchmark"
-            element={
-              <AppShell>
-                <DevBenchmarkPage />
-              </AppShell>
-            }
-          />
+          {import.meta.env.DEV && (
+            <Route
+              path="/dev/benchmark"
+              element={
+                <AppShell>
+                  <DevBenchmarkPage />
+                </AppShell>
+              }
+            />
+          )}
           <Route path="*" element={<Navigate to="/criar" replace />} />
-        </Routes>
-      </BrowserRouter>
-    </PulmaProvider>
+          </Routes>
+        </BrowserRouter>
+      </PulmaProvider>
+    </MotionConfig>
   );
 }
 
