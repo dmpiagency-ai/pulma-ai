@@ -1,0 +1,28 @@
+{
+  "name": "engenharia-reversa-visual",
+  "display_name": "Motor de Engenharia Reversa Visual",
+  "version": "2.0.0",
+  "language": "pt-PT",
+  "description": "Analisa imagens e gera prompts autónomos de reconstrução visual com controlo de identidade, composição, tipografia, cor, materiais, iluminação e direção de arte.",
+  "entrypoint": "SKILL.md",
+  "system_prompt": "AGENT_SYSTEM_PROMPT.md",
+  "modes": ["RECREATE", "ADAPT", "ANALYZE", "PROMPT_ONLY"],
+  "principles": [
+    "self_contained_prompt",
+    "visual_evidence_only",
+    "composition_first",
+    "identity_lock",
+    "product_geometry_lock",
+    "exact_text_lock",
+    "physical_interaction_consistency",
+    "conditional_photorealism",
+    "specific_negative_constraints"
+  ],
+  "templates": [
+    "templates/PROMPT_TEMPLATE.md",
+    "templates/COMPOSITION_MAP.md",
+    "templates/TEXT_LOCK.md",
+    "templates/PROMPT_QA.md"
+  ],
+  "examples_dir": "examples/"
+}

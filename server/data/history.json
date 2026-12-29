@@ -1,0 +1,14 @@
+[
+  {
+    "id": "hist-1798545821101-i0m3",
+    "timestamp": "2026-12-29T12:03:41.101Z",
+    "actionType": "prompt_compiled",
+    "title": "Projecto — 2027_ Novas Metas, Novas Conquistas",
+    "capabilityUsed": "commercial-ad-design",
+    "targetAdapterName": "GPT Image",
+    "executionMode": "deterministic_specialist_compiler",
+    "projectId": "proj-1798545821002",
+    "promptPreview": "Commercial advertising key visual in 4:5 vertical/editorial format built on the PULMA \"Campanha de Packshot de Alto Impacto\" art direction.\n\nAsset A (2027_ Novas Metas, Novas Conquistas.png) = SOURCE PRODUCT / SUBJECT PH",
+    "fullPromptText": "Commercial advertising key visual in 4:5 vertical/editorial format built on the PULMA \"Campanha de Packshot de Alto Impacto\" art direction.\n\nAsset A (2027_ Novas Metas, Novas Conquistas.png) = SOURCE PRODUCT / SUBJECT PHOTO (preserve exact identity, packaging, shape, colours, label, and proportions as the hero subject; IGNORE accidental photo background).\n\nHero subject: the supplied hero product. Verdade do produto: preservar integralmente forma, embalagem, rótulo, proporções, cores intrínsecas e características distintivas de \"o produto/serviço principal do utilizador\". Não substituir o produto fornecido por um semelhante inventado nem alterar detalhes da embalagem. Preservar geometria, forma, cores próprias do produto, proporções e detalhes distintivos do activo de origem.\n\nAsymmetric commercial poster grid: left column (45%) reserved as clean editorial type block with subtle geometric depth band; right column (55%) anchored by oversized angled hero bottle/packshot on reflective dark mineral plinth. Entire left 42% vertical band from y=12% to y=82% stays smooth and uninterrupted for external headline, brand mark, and price callout. Safe margins: 8% nas laterais e 6% no topo/base para segurança total em ecrãs móveis (feed 4:5 e stories 9:16).\n\nStudio canvas background #10141C, secondary support plane #1A2230, focal graphic accent #FF681C. Source style origin: PULMA internal creative knowledge library.\n\nTwin vertical strip-boxes flanking the bottle/packshot to trace clean architectural reflections on glass or foil; soft overhead diffused fill keeping label typography accurate and evenly exposed; crisp floor bounce separating product base. 85mm commercial tabletop telephoto lens, f/8 for edge-to-edge packaging geometry without wide-angle distortion, low 10-degree heroic tilt.\n\nKeep the designated header, headline, price callout, and footer areas visually clean and completely empty of any generated text, numerals, or brand logos so exact Portuguese copy and original logo files can be placed reliably in layout software."
+  }
+]

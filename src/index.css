@@ -1,0 +1,149 @@
+@import "tailwindcss";
+
+:root {
+  --bg-primary: #0D0E10;
+  --bg-secondary: #151619;
+  --bg-surface: #1C1E22;
+  --bg-elevated: #24272C;
+  --text-primary: #F6F6F4;
+  --text-secondary: #A4A7AD;
+  --brand-orange: #FF681C;
+  --flame-amber: #FF9B28;
+  --border-subtle: #303238;
+  --font-sans: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@theme {
+  --color-obsidian: #0D0E10;
+  --color-carbon: #151619;
+  --color-surface: #1C1E22;
+  --color-elevated: #24272C;
+  --color-ivory: #F6F6F4;
+  --color-ash: #A4A7AD;
+  --color-pulma: #FF681C;
+  --color-amber: #FF9B28;
+  --color-line: #303238;
+  --font-sans: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.pulma-glow-hero {
+  background:
+    radial-gradient(60% 45% at 50% 0%, rgba(255, 104, 28, 0.22) 0%, rgba(255, 155, 40, 0.06) 45%, rgba(13, 14, 16, 0) 78%);
+}
+
+.pulma-glow-card {
+  background:
+    radial-gradient(120% 90% at 85% 0%, rgba(255, 104, 28, 0.14) 0%, rgba(28, 30, 34, 0) 60%),
+    var(--bg-surface);
+}
+
+.pulma-ember-ring {
+  box-shadow:
+    0 0 0 1px rgba(255, 104, 28, 0.5),
+    0 8px 28px -6px rgba(255, 104, 28, 0.55),
+    inset 0 1px 0 rgba(255, 210, 170, 0.28);
+}
+
+.pulma-subtle-shadow {
+  box-shadow: 0 14px 40px -20px rgba(0, 0, 0, 0.85);
+}
+
+.pulma-mono {
+  font-family: var(--font-mono);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media (min-width: 768px) {
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #0D0E10;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #303238;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #474a52;
+  }
+}
+
+@keyframes pulmaFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pulmaPulseEmber {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(255, 104, 28, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 10px rgba(255, 104, 28, 0);
+  }
+}
+
+.animate-fade-up {
+  animation: pulmaFadeUp 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-pulse-ember {
+  animation: pulmaPulseEmber 1.9s infinite;
+}
+
+.safe-bottom {
+  padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+}
+
+.safe-pb-nav {
+  padding-bottom: calc(6.25rem + env(safe-area-inset-bottom));
+}
+@media (min-width: 768px) {
+  .safe-pb-nav {
+    padding-bottom: 3rem;
+  }
+}
+
+.line-clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.line-clamp-3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "analysis-output.schema.json",
+  "title": "Visual Reverse Engineering Analysis",
+  "type": "object",
+  "required": [
+    "mode",
+    "image_profile",
+    "visual_inventory",
+    "composition_map",
+    "priority_matrix"
+  ],
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": ["RECREATE", "ADAPT", "ANALYZE", "PROMPT_ONLY"]
+    },
+    "image_profile": {
+      "type": "object",
+      "required": ["category", "visual_medium", "aspect_ratio_estimate", "objective"],
+      "properties": {
+        "category": {"type": "string"},
+        "visual_medium": {"type": "string"},
+        "aspect_ratio_estimate": {"type": "string"},
+        "dimensions": {"type": ["string", "null"]},
+        "objective": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "visual_inventory": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["element", "role"],
+        "properties": {
+          "element": {"type": "string"},
+          "role": {"type": "string"},
+          "observations": {"type": "array", "items": {"type": "string"}},
+          "confidence": {"type": "string", "enum": ["high", "medium", "low"]}
+        },
+        "additionalProperties": false
+      }
+    },
+    "composition_map": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["element", "position", "priority"],
+        "properties": {
+          "element": {"type": "string"},
+          "position": {"type": "string"},
+          "relative_scale": {"type": ["string", "null"]},
+          "depth_plane": {"type": ["string", "null"]},
+          "overlap": {"type": ["string", "null"]},
+          "priority": {"type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "DECORATIVE"]}
+        },
+        "additionalProperties": true
+      }
+    },
+    "text_specs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "text": {"type": "string"},
+          "line_breaks": {"type": "array", "items": {"type": "string"}},
+          "placement": {"type": "string"},
+          "typography": {"type": "string"},
+          "color": {"type": "string"},
+          "legibility": {"type": "string", "enum": ["readable", "partially_readable", "illegible"]}
+        },
+        "additionalProperties": true
+      }
+    },
+    "art_direction": {
+      "type": "object",
+      "properties": {
+        "palette": {"type": "array", "items": {"type": "string"}},
+        "materials": {"type": "array", "items": {"type": "string"}},
+        "lighting": {"type": "string"},
+        "perspective": {"type": "string"},
+        "style": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "psychology": {"type": "string"},
+    "priority_matrix": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["element", "priority"],
+        "properties": {
+          "element": {"type": "string"},
+          "priority": {"type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "DECORATIVE"]}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": true
+}

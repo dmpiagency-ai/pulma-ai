@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "prompt-output.schema.json",
+  "title": "Autonomous Image Generation Prompt",
+  "type": "object",
+  "required": [
+    "mode",
+    "autonomous_prompt",
+    "fidelity_locks",
+    "negative_constraints",
+    "limitations"
+  ],
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": ["RECREATE", "ADAPT", "PROMPT_ONLY"]
+    },
+    "autonomous_prompt": {
+      "type": "string",
+      "minLength": 300
+    },
+    "fidelity_locks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["lock", "instruction"],
+        "properties": {
+          "lock": {"type": "string"},
+          "instruction": {"type": "string"}
+        },
+        "additionalProperties": false
+      }
+    },
+    "negative_constraints": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "limitations": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "qa_score": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "maximum": 60
+    }
+  },
+  "additionalProperties": false
+}
